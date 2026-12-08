@@ -1,115 +1,158 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Baris, Judul, Kartu, Keterangan, Lencana, Pesan, Pilihan, Tombol, Wadah } from "../ui/komponen";
-import { JARAK, JENIS_WARNA, WARNA } from "../ui/tema";
-import { JENIS_SAMPAH } from "../api/konfigurasi";
+import { StyleSheet, Text, View } from "react-native";
+import { Bagian, Ikon, Kartu, Kerangka, Kosong, Layar, Pesan, Pilihan } from "../ui/komponen";
+import { JARAK, JENIS, SUDUT, TEKS, WARNA } from "../ui/tema";
+import { kg, waktuLalu } from "../ui/format";
 import { ApiFlowGanic } from "../api/ApiService";
+import { useData } from "../konteks/DataContext";
 
 export default function LayarRekap({ navigation }) {
-  const [wilayah, setWilayah] = useState([]);
+  const { wilayah } = useData();
   const [wilayahId, setWilayahId] = useState(null);
-  const [jenis, setJenis] = useState(null);
   const [rekap, setRekap] = useState(null);
   const [galat, setGalat] = useState("");
-  const [memuat, setMemuat] = useState(true);
-
-  useEffect(() => {
-    ApiFlowGanic.ambilWilayah()
-      .then((d) => setWilayah(d.wilayah))
-      .catch(() => {});
-  }, []);
+  const [menyegarkan, setMenyegarkan] = useState(false);
+  const [diperbarui, setDiperbarui] = useState(null);
 
   const muat = useCallback(async () => {
-    setMemuat(true);
     setGalat("");
     try {
-      setRekap(await ApiFlowGanic.ambilRekap({ wilayahId, jenis }));
+      setRekap(await ApiFlowGanic.ambilRekap({ wilayahId }));
+      setDiperbarui(new Date().toISOString());
     } catch (e) {
       setGalat(e.message);
-    } finally {
-      setMemuat(false);
     }
-  }, [wilayahId, jenis]);
+  }, [wilayahId]);
 
   useEffect(() => {
     muat();
   }, [muat]);
-
   useEffect(() => navigation.addListener("focus", muat), [navigation, muat]);
 
+  async function segarkan() {
+    setMenyegarkan(true);
+    await muat();
+    setMenyegarkan(false);
+  }
+
+  const total = rekap?.total;
+  const persen = total && total.permintaan ? Math.round((total.selesai / total.permintaan) * 100) : 0;
+  const maksJenis = rekap
+    ? Math.max(1, ...Object.values(rekap.per_jenis).map((x) => x.terkelola_kg))
+    : 1;
+
   return (
-    <Wadah>
-      <ScrollView showsVerticalScrollIndicator={false}>
-        <Judul>Rekap sampah terkelola</Judul>
-        <Keterangan style={styles.jarakBawah}>
-          Rekapitulasi agregat untuk koordinator RW dan DLH. Tidak memuat identitas, alamat,
-          maupun riwayat permintaan warga mana pun.
-        </Keterangan>
+    <Layar amanAtas={false} onSegarkan={segarkan} menyegarkan={menyegarkan}>
+      <Text style={styles.pengantar}>Sampah yang sudah sampai ke pengolah. Hanya angka gabungan, tanpa data warga.</Text>
 
-        <Kartu>
-          <Pilihan
-            label="Wilayah"
-            nilai={wilayahId}
-            opsi={[{ nilai: null, label: "Semua" }, ...wilayah.map((w) => ({ nilai: w.id, label: w.nama }))]}
-            onPilih={setWilayahId}
-          />
-          <Pilihan
-            label="Jenis sampah"
-            nilai={jenis}
-            opsi={[{ nilai: null, label: "Semua" }, ...JENIS_SAMPAH.map((j) => ({ nilai: j, label: j }))]}
-            onPilih={setJenis}
-          />
-        </Kartu>
+      {wilayah.length > 1 ? (
+        <Pilihan
+          nilai={wilayahId}
+          onPilih={setWilayahId}
+          opsi={[{ nilai: null, label: "Semua wilayah" }, ...wilayah.map((w) => ({ nilai: w.id, label: w.nama }))]}
+        />
+      ) : null}
 
-        <Pesan>{galat}</Pesan>
-        {galat ? <Tombol label="Coba lagi" onPress={muat} jenis="garis" /> : null}
+      <Pesan judul="Rekap belum termuat" aksi="Coba lagi" onAksi={muat}>
+        {galat}
+      </Pesan>
 
-        {memuat ? (
-          <ActivityIndicator style={styles.pusat} color={WARNA.utama} />
-        ) : rekap ? (
-          <>
-            <Kartu>
-              <Text style={styles.angka}>{rekap.total.terkelola_kg} kg</Text>
-              <Keterangan>Sampah terkonfirmasi masuk fasilitas pengolah</Keterangan>
-              <Baris kiri="Permintaan masuk" kanan={rekap.total.permintaan} />
-              <Baris kiri="Sudah selesai" kanan={rekap.total.selesai} />
-              <Baris kiri="Volume diajukan" kanan={`${rekap.total.diajukan_kg} kg`} />
-            </Kartu>
+      {!rekap && !galat ? (
+        <>
+          <Kerangka baris={2} />
+          <Kerangka baris={4} />
+        </>
+      ) : rekap ? (
+        <>
+          <Kartu>
+            <Text style={styles.label}>Terkelola</Text>
+            <Text style={styles.angka}>{kg(total.terkelola_kg)}</Text>
+            <Text style={styles.sub}>dari perkiraan {kg(total.diajukan_kg)} yang diajukan</Text>
 
-            <Kartu>
-              <Text style={styles.subjudul}>Per jenis sampah</Text>
-              {Object.keys(rekap.per_jenis).length === 0 ? (
-                <Keterangan>Belum ada permintaan pada saringan ini.</Keterangan>
-              ) : (
-                Object.entries(rekap.per_jenis).map(([j, isi]) => (
-                  <View key={j} style={styles.blok}>
-                    <Lencana teks={j} warna={JENIS_WARNA[j]} />
-                    <View style={styles.isiBlok}>
-                      <Baris kiri="Permintaan" kanan={isi.permintaan} />
-                      <Baris kiri="Selesai" kanan={isi.selesai} />
-                      <Baris kiri="Terkelola" kanan={`${isi.terkelola_kg} kg`} />
-                    </View>
-                  </View>
-                ))
-              )}
-            </Kartu>
+            <View style={styles.statistik}>
+              <Statistik nilai={total.permintaan} label="Permintaan" />
+              <Statistik nilai={total.selesai} label="Selesai" />
+              <Statistik nilai={`${persen}%`} label="Tuntas" />
+            </View>
+          </Kartu>
 
-            <Keterangan>
-              Sumber: {rekap.sumber === "agregat_anonim" ? "agregat anonim" : rekap.sumber}.
-              Inilah bentuk data yang dibagikan ke kelompok mitra pada Tugas 3.
-            </Keterangan>
-          </>
-        ) : null}
-      </ScrollView>
-    </Wadah>
+          <Bagian judul="Per jenis sampah" style={styles.jarakAtas}>
+            {Object.keys(rekap.per_jenis).length === 0 ? (
+              <Kartu>
+                <Kosong ikon="bar-chart-outline" judul="Belum ada data">
+                  Belum ada permintaan pada wilayah ini.
+                </Kosong>
+              </Kartu>
+            ) : (
+              <Kartu>
+                {Object.keys(JENIS)
+                  .filter((k) => rekap.per_jenis[k])
+                  .map((k, i, semua) => {
+                    const isi = rekap.per_jenis[k];
+                    return (
+                      <View key={k} style={[styles.jenis, i === semua.length - 1 && styles.jenisTerakhir]}>
+                        <View style={styles.jenisKepala}>
+                          <Ikon name={JENIS[k].ikon} size={18} color={WARNA.utama} />
+                          <Text style={styles.jenisNama}>{JENIS[k].label}</Text>
+                          <Text style={styles.jenisAngka}>{kg(isi.terkelola_kg)}</Text>
+                        </View>
+                        <View style={styles.trek} accessibilityElementsHidden importantForAccessibility="no">
+                          <View style={[styles.isiTrek, { width: `${(isi.terkelola_kg / maksJenis) * 100}%` }]} />
+                        </View>
+                        <Text style={styles.jenisSub}>
+                          {isi.selesai} dari {isi.permintaan} permintaan selesai
+                        </Text>
+                      </View>
+                    );
+                  })}
+              </Kartu>
+            )}
+          </Bagian>
+          {diperbarui ? <Text style={styles.cap}>Diperbarui {waktuLalu(diperbarui)}</Text> : null}
+        </>
+      ) : null}
+    </Layar>
+  );
+}
+
+function Statistik({ nilai, label }) {
+  return (
+    <View style={styles.stat}>
+      <Text style={styles.statNilai}>{nilai}</Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  pusat: { marginTop: JARAK.lg },
-  angka: { fontSize: 30, fontWeight: "800", color: WARNA.utama },
-  subjudul: { fontWeight: "700", color: WARNA.teks, fontSize: 15, marginBottom: JARAK.sm },
-  blok: { marginTop: JARAK.sm },
-  isiBlok: { marginTop: JARAK.xs },
-  jarakBawah: { marginBottom: JARAK.md },
+  pengantar: { ...TEKS.kecil, color: WARNA.teksRedup, marginBottom: JARAK.md },
+  label: { ...TEKS.label, color: WARNA.teksRedup },
+  angka: { fontSize: 40, lineHeight: 46, fontWeight: "700", letterSpacing: -0.8, color: WARNA.utama, marginTop: JARAK.xs },
+  sub: { ...TEKS.kecil, color: WARNA.teksRedup },
+  statistik: {
+    flexDirection: "row",
+    marginTop: JARAK.lg,
+    paddingTop: JARAK.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: WARNA.garis,
+  },
+  stat: { flex: 1 },
+  statNilai: { ...TEKS.judul, color: WARNA.teks },
+  statLabel: { ...TEKS.kecil, color: WARNA.teksRedup },
+  jarakAtas: { marginTop: JARAK.md },
+  jenis: {
+    paddingVertical: JARAK.sm,
+    marginBottom: JARAK.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: WARNA.garis,
+    paddingBottom: JARAK.md,
+  },
+  jenisTerakhir: { borderBottomWidth: 0, marginBottom: 0, paddingBottom: JARAK.xs },
+  jenisKepala: { flexDirection: "row", alignItems: "center", gap: JARAK.sm },
+  jenisNama: { ...TEKS.isi, fontWeight: "600", color: WARNA.teks, flex: 1 },
+  jenisAngka: { ...TEKS.isi, fontWeight: "600", color: WARNA.teks },
+  trek: { height: 8, borderRadius: SUDUT.penuh, backgroundColor: WARNA.latar, marginTop: JARAK.sm, overflow: "hidden" },
+  isiTrek: { height: 8, borderRadius: SUDUT.penuh, backgroundColor: WARNA.utama, minWidth: 4 },
+  jenisSub: { ...TEKS.kecil, color: WARNA.teksRedup, marginTop: JARAK.xs },
+  cap: { ...TEKS.kecil, color: WARNA.teksPudar, textAlign: "center" },
 });

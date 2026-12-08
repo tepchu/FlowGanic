@@ -1,44 +1,73 @@
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
-import { NavigationContainer } from "@react-navigation/native";
+import { DefaultTheme, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import Ionicons from "@expo/vector-icons/Ionicons";
 
 import { PenyediaSesi, useSesi } from "./src/konteks/SesiContext";
+import { PenyediaData } from "./src/konteks/DataContext";
 import LayarMasuk from "./src/layar/LayarMasuk";
+import LayarBeranda from "./src/layar/LayarBeranda";
 import LayarAjukan from "./src/layar/LayarAjukan";
-import LayarPengolah from "./src/layar/LayarPengolah";
-import LayarRekap from "./src/layar/LayarRekap";
-import LayarDetailPermintaan from "./src/layar/LayarDetailPermintaan";
+import LayarPermintaan from "./src/layar/LayarPermintaan";
+import LayarJelajah from "./src/layar/LayarJelajah";
 import LayarProfil from "./src/layar/LayarProfil";
-import { WARNA } from "./src/ui/tema";
+import LayarDetailPermintaan from "./src/layar/LayarDetailPermintaan";
+import LayarRekap from "./src/layar/LayarRekap";
+import LayarKafe from "./src/layar/LayarKafe";
+import LayarUdara from "./src/layar/LayarUdara";
+import { BAYANGAN, WARNA } from "./src/ui/tema";
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
-const IKON = { Ajukan: "✚", Pengolah: "◉", Rekap: "▤", Profil: "☻" };
+// Setiap tab punya ikon dan label teks: dikenali, bukan diingat (heuristik #6).
+const IKON = {
+  Beranda: "home",
+  Aktivitas: "time",
+  Jelajah: "compass",
+  Profil: "person",
+};
 
-function ikonTab(nama) {
-  return ({ color }) => <Text style={[styles.ikon, { color }]}>{IKON[nama]}</Text>;
+const TEMA = {
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, background: WARNA.latar, primary: WARNA.utama, card: WARNA.kartu, text: WARNA.teks, border: WARNA.garis },
+};
+
+// Tombol tengah: aksi utama aplikasi dibuat paling menonjol.
+function IkonAjukan({ focused }) {
+  return (
+    <View style={[styles.tengah, focused && styles.tengahAktif]}>
+      <Ionicons name="add" size={28} color="#fff" />
+    </View>
+  );
 }
 
 function Tabs() {
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
-        headerStyle: styles.kepala,
-        headerTitleStyle: styles.kepalaJudul,
+        headerShown: false,
         tabBarActiveTintColor: WARNA.utama,
-        tabBarInactiveTintColor: WARNA.teksRedup,
-        tabBarIcon: ikonTab(route.name),
+        tabBarInactiveTintColor: WARNA.teksPudar,
         tabBarLabelStyle: styles.labelTab,
+        tabBarStyle: styles.bilahTab,
+        tabBarLabelPosition: "below-icon",
+        tabBarIcon: ({ color, focused, size }) =>
+          route.name === "Ajukan" ? (
+            <IkonAjukan focused={focused} />
+          ) : (
+            <Ionicons name={focused ? IKON[route.name] : `${IKON[route.name]}-outline`} size={size - 2} color={color} />
+          ),
       })}
     >
-      <Tab.Screen name="Ajukan" component={LayarAjukan} options={{ title: "Ajukan" }} />
-      <Tab.Screen name="Pengolah" component={LayarPengolah} options={{ title: "Pengolah" }} />
-      <Tab.Screen name="Rekap" component={LayarRekap} options={{ title: "Rekap" }} />
-      <Tab.Screen name="Profil" component={LayarProfil} options={{ title: "Profil" }} />
+      <Tab.Screen name="Beranda" component={LayarBeranda} />
+      <Tab.Screen name="Aktivitas" component={LayarPermintaan} />
+      <Tab.Screen name="Ajukan" component={LayarAjukan} options={{ tabBarLabel: "Ajukan" }} />
+      <Tab.Screen name="Jelajah" component={LayarJelajah} />
+      <Tab.Screen name="Profil" component={LayarProfil} />
     </Tab.Navigator>
   );
 }
@@ -54,21 +83,33 @@ function Navigasi() {
     );
   }
 
+  if (!pengguna) {
+    return (
+      <Stack.Navigator screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="Masuk" component={LayarMasuk} />
+      </Stack.Navigator>
+    );
+  }
+
   return (
-    <Stack.Navigator>
-      {pengguna ? (
-        <>
-          <Stack.Screen name="Utama" component={Tabs} options={{ headerShown: false }} />
-          <Stack.Screen
-            name="DetailPermintaan"
-            component={LayarDetailPermintaan}
-            options={{ title: "Detail permintaan" }}
-          />
-        </>
-      ) : (
-        <Stack.Screen name="Masuk" component={LayarMasuk} options={{ headerShown: false }} />
-      )}
-    </Stack.Navigator>
+    <PenyediaData>
+      <Stack.Navigator
+        screenOptions={{
+          headerTintColor: WARNA.teks,
+          headerTitleStyle: { color: WARNA.teks, fontWeight: "600" },
+          headerShadowVisible: false,
+          headerStyle: { backgroundColor: WARNA.latar },
+          headerBackTitle: "Kembali",
+          contentStyle: { backgroundColor: WARNA.latar },
+        }}
+      >
+        <Stack.Screen name="Utama" component={Tabs} options={{ headerShown: false, title: "FlowGanic" }} />
+        <Stack.Screen name="DetailPermintaan" component={LayarDetailPermintaan} options={{ title: "Detail permintaan" }} />
+        <Stack.Screen name="Rekap" component={LayarRekap} options={{ title: "Rekap" }} />
+        <Stack.Screen name="Kafe" component={LayarKafe} options={({ route }) => ({ title: route.params?.nama ?? "Kafe" })} />
+        <Stack.Screen name="Udara" component={LayarUdara} options={{ title: "Kualitas udara" }} />
+      </Stack.Navigator>
+    </PenyediaData>
   );
 }
 
@@ -76,7 +117,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <PenyediaSesi>
-        <NavigationContainer>
+        <NavigationContainer theme={TEMA}>
           <StatusBar style="dark" />
           <Navigasi />
         </NavigationContainer>
@@ -87,8 +128,19 @@ export default function App() {
 
 const styles = StyleSheet.create({
   pemuat: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: WARNA.latar },
-  ikon: { fontSize: 13, lineHeight: 14 },
-  labelTab: { fontSize: 10, lineHeight: 11 },
-  kepala: { backgroundColor: WARNA.kartu },
-  kepalaJudul: { color: WARNA.teks },
+  labelTab: { fontSize: 11, fontWeight: "500" },
+  bilahTab: { backgroundColor: WARNA.kartu, borderTopColor: WARNA.garis },
+  tengah: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: WARNA.utama,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: -16,
+    ...BAYANGAN,
+    shadowColor: WARNA.utamaGelap,
+    shadowOpacity: 0.3,
+  },
+  tengahAktif: { backgroundColor: WARNA.utamaGelap },
 });

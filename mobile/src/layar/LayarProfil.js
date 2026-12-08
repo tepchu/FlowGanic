@@ -1,92 +1,159 @@
 import { useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { Judul, Kartu, Keterangan, Lencana, Pesan, Tombol, Wadah } from "../ui/komponen";
-import { JARAK, WARNA } from "../ui/tema";
-import { KONFIG } from "../api/konfigurasi";
-import { ApiFlowGanic, MITRA, mitraSiap } from "../api/ApiService";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Bagian, Baris, Ikon, Kartu, Konfirmasi, Layar, LencanaStatus, Pesan, Tombol } from "../ui/komponen";
+import { JARAK, TEKS, WARNA } from "../ui/tema";
+import { KONFIG, PENGHASIL_REF } from "../api/konfigurasi";
+import { ApiFlowGanic, MITRA } from "../api/ApiService";
 import { useSesi } from "../konteks/SesiContext";
+
+// Heuristik #10: bantuan singkat yang selalu bisa dibuka, berurutan sesuai
+// alur yang sebenarnya dijalani warga.
+const LANGKAH = [
+  { ikon: "create-outline", judul: "Ajukan", teks: "Pilih jenis sampah, perkiraan berat, dan tanggal jemput." },
+  { ikon: "git-compare-outline", judul: "Dicocokkan", teks: "Sistem memilih pengolah yang melayani wilayah Anda dan masih punya kapasitas." },
+  { ikon: "car-outline", judul: "Dijemput", teks: "Siapkan sampah terpilah pada tanggal yang dipilih." },
+  { ikon: "checkmark-done-outline", judul: "Tercatat", teks: "Pengolah mengonfirmasi berat, lalu angkanya masuk rekap." },
+];
 
 export default function LayarProfil() {
   const { pengguna, keluar } = useSesi();
-  const [status, setStatus] = useState("");
-  const [galat, setGalat] = useState("");
-  const [sibuk, setSibuk] = useState(false);
+  const [terbuka, setTerbuka] = useState(null); // "bantuan" | "teknis"
+  const [yakinKeluar, setYakinKeluar] = useState(false);
+  const [cek, setCek] = useState({ sibuk: false, hasil: "", galat: "" });
 
-  async function cek() {
-    setSibuk(true);
-    setGalat("");
-    setStatus("");
+  async function cekLayanan() {
+    setCek({ sibuk: true, hasil: "", galat: "" });
     try {
-      const hasil = await ApiFlowGanic.cekKesehatan();
-      setStatus(`${hasil.layanan}: ${hasil.status}`);
+      const layanan = [{ nama: "FlowGanic", cek: ApiFlowGanic.cekKesehatan }, ...MITRA.map((m) => ({ nama: m.nama, cek: m.cekKesehatan }))];
+      const hasil = await Promise.allSettled(layanan.map((l) => l.cek()));
+      const baris = hasil.map((h, i) => `${layanan[i].nama}: ${h.status === "fulfilled" ? "terhubung" : "tidak terjangkau"}`);
+      const semua = hasil.every((h) => h.status === "fulfilled");
+      setCek({ sibuk: false, hasil: semua ? baris.join("\n") : "", galat: semua ? "" : baris.join("\n") });
     } catch (e) {
-      setGalat(e.message);
-    } finally {
-      setSibuk(false);
+      setCek({ sibuk: false, hasil: "", galat: e.message });
     }
   }
 
-  const siap = mitraSiap().length;
+  const alih = (nama) => setTerbuka(terbuka === nama ? null : nama);
 
   return (
-    <Wadah>
-      <ScrollView showsVerticalScrollIndicator={false}>
-        <Judul>Profil</Judul>
+    <Layar>
+      <View style={styles.profil}>
+        <View style={styles.avatar}>
+          <Text style={styles.inisial}>{(pengguna?.nama ?? "?").charAt(0)}</Text>
+        </View>
+        <Text style={styles.nama}>{pengguna?.nama}</Text>
+        <Text style={styles.surel}>{pengguna?.surel}</Text>
+      </View>
 
+      <Bagian judul="Akun">
         <Kartu>
-          <Text style={styles.nama}>{pengguna?.nama}</Text>
-          <Keterangan>{pengguna?.surel}</Keterangan>
+          <Baris ikon="finger-print-outline" kiri="Kode anonim" kanan={PENGHASIL_REF} />
+          <Baris ikon="location-outline" kiri="Wilayah pilot" kanan="RW 05 Lebak Siliwangi" terakhir />
         </Kartu>
+      </Bagian>
 
-        <Kartu>
-          <Text style={styles.subjudul}>Microservice FlowGanic</Text>
-          <Keterangan>{KONFIG.baseUrl}</Keterangan>
-          <View style={styles.jarakAtas}>
-            <Lencana teks={KONFIG.apiKey ? "API key terpasang" : "tanpa API key"} />
-          </View>
-          <View style={styles.jarakAtas}>
-            <Tombol label="Cek status layanan" onPress={cek} sibuk={sibuk} jenis="garis" />
-          </View>
-          {status ? <Keterangan style={styles.jarakAtas}>{status}</Keterangan> : null}
-          <Pesan>{galat}</Pesan>
-        </Kartu>
-
-        <Kartu>
-          <Text style={styles.subjudul}>API kelompok lain</Text>
-          <Keterangan style={styles.jarakBawah}>
-            Mitra yang direncanakan pada Tugas 1 adalah kelompok bertema Pendidikan, yang
-            memakai rekap agregat FlowGanic sebagai bahan edukasi pemilahan sampah. Base URL
-            diisi lewat .env setelah mitra mengumumkannya di API Registry.
-          </Keterangan>
-          {MITRA.map((m) => (
-            <View key={m.id} style={styles.barisMitra}>
-              <Text style={styles.namaMitra}>{m.nama}</Text>
-              <Lencana teks={m.baseUrl ? "siap" : "belum diisi"} />
+      <Bagian judul="Lainnya">
+        <Kartu style={styles.tanpaPadding}>
+          <BarisMenu ikon="help-circle-outline" label="Cara kerja FlowGanic" terbuka={terbuka === "bantuan"} onPress={() => alih("bantuan")} />
+          {terbuka === "bantuan" ? (
+            <View style={styles.isiMenu}>
+              {LANGKAH.map((l, i) => (
+                <View key={l.judul} style={styles.langkah}>
+                  <View style={styles.nomor}>
+                    <Text style={styles.nomorTeks}>{i + 1}</Text>
+                  </View>
+                  <View style={styles.lentur}>
+                    <Text style={styles.langkahJudul}>{l.judul}</Text>
+                    <Text style={styles.langkahTeks}>{l.teks}</Text>
+                  </View>
+                </View>
+              ))}
+              <Text style={[styles.langkahTeks, styles.jarakAtas]}>Arti status:</Text>
+              <View style={styles.deret}>
+                {["diajukan", "dijadwalkan", "selesai", "ditolak"].map((s) => (
+                  <LencanaStatus key={s} status={s} />
+                ))}
+              </View>
             </View>
-          ))}
-          <Keterangan style={styles.jarakAtas}>
-            {siap} dari {MITRA.length} mitra sudah dikonfigurasi.
-          </Keterangan>
+          ) : null}
+          <View style={styles.pemisah} />
+          <BarisMenu ikon="server-outline" label="Info teknis" terbuka={terbuka === "teknis"} onPress={() => alih("teknis")} />
+          {terbuka === "teknis" ? (
+            <View style={styles.isiMenu}>
+              <Baris kiri="Layanan" kanan={KONFIG.baseUrl} />
+              <Baris kiri="API key" kanan={KONFIG.apiKey ? "Terpasang" : "Tidak ada"} />
+              {MITRA.map((m, i) => (
+                <Baris key={m.nama} kiri={`Mitra ${m.nama}`} kanan={m.baseUrl} terakhir={i === MITRA.length - 1} />
+              ))}
+              <Tombol label="Cek koneksi layanan" jenis="sekunder" ikon="pulse-outline" onPress={cekLayanan} sibuk={cek.sibuk} style={styles.jarakAtas} />
+              <View style={styles.jarakAtas}>
+                <Pesan nada="sukses">{cek.hasil}</Pesan>
+                <Pesan judul="Layanan tidak terjangkau">{cek.galat}</Pesan>
+              </View>
+            </View>
+          ) : null}
         </Kartu>
+      </Bagian>
 
-        <Tombol label="Keluar" onPress={keluar} jenis="garis" />
-      </ScrollView>
-    </Wadah>
+      {yakinKeluar ? (
+        <Konfirmasi judul="Keluar dari FlowGanic?" labelYa="Keluar" onYa={keluar} onBatal={() => setYakinKeluar(false)} bahaya>
+          Riwayat permintaan di perangkat ini tetap tersimpan.
+        </Konfirmasi>
+      ) : (
+        <Tombol label="Keluar" jenis="bahaya" ikon="log-out-outline" onPress={() => setYakinKeluar(true)} />
+      )}
+    </Layar>
+  );
+}
+
+function BarisMenu({ ikon, label, terbuka, onPress }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ expanded: terbuka }}
+      style={({ pressed }) => [styles.menu, pressed && { backgroundColor: WARNA.latar }]}
+    >
+      <Ikon name={ikon} size={22} color={WARNA.utama} />
+      <Text style={styles.menuTeks}>{label}</Text>
+      <Ikon name={terbuka ? "chevron-up" : "chevron-down"} size={18} color={WARNA.teksPudar} />
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  nama: { fontSize: 18, fontWeight: "700", color: WARNA.teks, marginBottom: JARAK.xs },
-  subjudul: { fontWeight: "700", color: WARNA.teks, marginBottom: JARAK.sm, fontSize: 15 },
-  barisMitra: {
-    flexDirection: "row",
+  profil: { alignItems: "center", marginBottom: JARAK.lg, marginTop: JARAK.sm },
+  avatar: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: WARNA.utamaRedup,
     alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: JARAK.sm,
-    borderTopWidth: 1,
-    borderTopColor: WARNA.garis,
+    justifyContent: "center",
+    marginBottom: JARAK.sm,
   },
-  namaMitra: { color: WARNA.teks, fontWeight: "600" },
-  jarakAtas: { marginTop: JARAK.sm },
-  jarakBawah: { marginBottom: JARAK.sm },
+  inisial: { fontSize: 30, fontWeight: "700", color: WARNA.utama },
+  nama: { ...TEKS.judul, color: WARNA.teks },
+  surel: { ...TEKS.kecil, color: WARNA.teksRedup },
+  tanpaPadding: { padding: 0, overflow: "hidden" },
+  menu: { flexDirection: "row", alignItems: "center", gap: JARAK.md, padding: JARAK.md, minHeight: 52 },
+  menuTeks: { ...TEKS.isi, color: WARNA.teks, flex: 1 },
+  pemisah: { height: StyleSheet.hairlineWidth, backgroundColor: WARNA.garis, marginLeft: 54 },
+  isiMenu: { paddingHorizontal: JARAK.md, paddingBottom: JARAK.md },
+  langkah: { flexDirection: "row", gap: JARAK.md, marginBottom: JARAK.md },
+  nomor: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: WARNA.utama,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  nomorTeks: { color: "#fff", fontSize: 13, fontWeight: "700" },
+  lentur: { flex: 1 },
+  langkahJudul: { ...TEKS.isi, fontWeight: "600", color: WARNA.teks },
+  langkahTeks: { ...TEKS.kecil, color: WARNA.teksRedup },
+  deret: { flexDirection: "row", flexWrap: "wrap", gap: JARAK.sm, marginTop: JARAK.sm },
+  jarakAtas: { marginTop: JARAK.md },
 });

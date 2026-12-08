@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { KONFIG } from "./konfigurasi";
 
 export class GalatApi extends Error {
@@ -10,6 +11,8 @@ export class GalatApi extends Error {
 
 function pesanUntuk(kode, badan) {
   if (badan && badan.galat) return badan.galat;
+  if (badan && typeof badan.detail === "string") return badan.detail;
+  if (badan && kode < 500 && typeof badan.message === "string") return badan.message;
   if (kode === 401) return "API key ditolak layanan.";
   if (kode === 404) return "Data tidak ditemukan.";
   if (kode === 429) return "Terlalu sering memanggil, coba lagi sebentar lagi.";
@@ -43,6 +46,10 @@ async function minta(url, opsi = {}, kunci = KONFIG.apiKey) {
   } catch (galat) {
     if (galat instanceof GalatApi) throw galat;
     if (galat.name === "AbortError") throw new GalatApi("Layanan tidak menjawab tepat waktu.", 0);
+    // Di peramban, layanan tanpa header CORS gagal dengan galat jaringan yang
+    // sama persis. Sebutkan kemungkinan itu agar tidak dikira internet mati.
+    if (Platform.OS === "web" && !url.startsWith(KONFIG.baseUrl))
+      throw new GalatApi("Peramban memblokir akses ke layanan mitra ini (CORS). Buka lewat aplikasi di HP.", 0);
     throw new GalatApi("Tidak dapat menghubungi layanan. Periksa koneksi.", 0);
   } finally {
     clearTimeout(waktu);
@@ -97,34 +104,56 @@ export const ApiFlowGanic = {
 };
 
 // --- API kelompok lain (Tugas 3) --------------------------------------------
-// Mitra integrasi yang direncanakan pada Tugas 1 adalah kelompok bertema
-// Pendidikan, yang memakai rekap agregat FlowGanic sebagai bahan edukasi.
-// Base URL dan kunci diisi setelah mitra mengumumkannya di API Registry.
+// Dua mitra integrasi. Keduanya dipanggil lewat `minta()` yang sama sehingga
+// timeout dan pesan galat seragam dengan layanan FlowGanic sendiri.
 
-export const MITRA = [
-  {
-    id: "mitra-satu",
-    nama: process.env.EXPO_PUBLIC_MITRA1_NAMA ?? "Kelompok mitra 1",
-    baseUrl: process.env.EXPO_PUBLIC_MITRA1_URL ?? "",
-    apiKey: process.env.EXPO_PUBLIC_MITRA1_KEY ?? "",
-  },
-  {
-    id: "mitra-dua",
-    nama: process.env.EXPO_PUBLIC_MITRA2_NAMA ?? "Kelompok mitra 2",
-    baseUrl: process.env.EXPO_PUBLIC_MITRA2_URL ?? "",
-    apiKey: process.env.EXPO_PUBLIC_MITRA2_KEY ?? "",
-  },
-];
+const VERIQU = process.env.EXPO_PUBLIC_VERIQU_URL ?? "https://veriqu.stei.fun/api";
+const AVELA = process.env.EXPO_PUBLIC_AVELA_URL ?? "https://avela.stei.fun/api/v1";
 
-export function mitraSiap() {
-  return MITRA.filter((m) => m.baseUrl);
+function urlDari(dasar, jalur, kueri) {
+  const bagian = Object.entries(kueri ?? {})
+    .filter(([, v]) => v !== undefined && v !== null && v !== "")
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+  return `${dasar}${jalur}${bagian.length ? `?${bagian.join("&")}` : ""}`;
 }
 
-export function panggilMitra(id, jalur, opsi) {
-  const mitra = MITRA.find((m) => m.id === id);
-  if (!mitra) throw new GalatApi(`Mitra ${id} tidak dikenal.`, 0);
-  if (!mitra.baseUrl) throw new GalatApi(`Base URL ${mitra.nama} belum diisi.`, 0);
-  return minta(`${mitra.baseUrl}${jalur}`, opsi, mitra.apiKey);
-}
+// Veriqu: direktori kafe Bandung (OpenStreetMap). Kafe adalah penghasil
+// sampah organik terbesar di Coblong (ampas kopi, sisa makanan), jadi FlowGanic
+// memakainya sebagai daftar calon penghasil yang bisa diajukan penjemputannya.
+export const ApiVeriqu = {
+  nama: "Veriqu",
+  baseUrl: VERIQU,
+  cekKesehatan: () => minta(urlDari(VERIQU, "/health"), {}, ""),
+  daftarKafe: ({ kecamatan, cari, halaman = 1, perHalaman = 20 } = {}) => {
+    const saring = [];
+    if (kecamatan) saring.push(`area='${kecamatan.replace(/'/g, "")}'`);
+    if (cari) saring.push(`name~'${cari.replace(/'/g, "")}'`);
+    return minta(
+      urlDari(VERIQU, "/cafes", {
+        page: halaman,
+        perPage: perHalaman,
+        sort: "name",
+        filter: saring.join(" && "),
+      }),
+      {},
+      ""
+    );
+  },
+  ambilKafe: (id) => minta(urlDari(VERIQU, `/cafes/${encodeURIComponent(id)}`), {}, ""),
+};
+
+// Avela: perkiraan PM2.5 dan panduan kesehatan kabut asap. Dipakai untuk
+// edukasi bahwa pembakaran sampah terbuka memperburuk kualitas udara.
+export const ApiAvela = {
+  nama: "Avela",
+  baseUrl: AVELA,
+  cekKesehatan: () => minta(AVELA.replace(/\/v1$/, "") + "/health", {}, ""),
+  daftarArea: () => minta(urlDari(AVELA, "/areas"), {}, ""),
+  peringatan: (areaId) => minta(urlDari(AVELA, `/areas/${encodeURIComponent(areaId)}/advisory`), {}, ""),
+  panduan: () => minta(urlDari(AVELA, "/guidance"), {}, ""),
+  fasilitas: (areaId) => minta(urlDari(AVELA, "/facilities", { areaId }), {}, ""),
+};
+
+export const MITRA = [ApiVeriqu, ApiAvela];
 
 export default ApiFlowGanic;
