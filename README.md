@@ -474,8 +474,8 @@ Tekan `w` untuk peramban, `a` untuk emulator Android, atau pindai kode QR dengan
 | --- | --- |
 | `EXPO_PUBLIC_API_URL` | Base URL microservice, berakhiran `/api` |
 | `EXPO_PUBLIC_API_KEY` | API key, dikirim sebagai header `X-API-Key` |
-| `EXPO_PUBLIC_MITRA1_*` | Disiapkan untuk Tugas 3, dibiarkan kosong |
-| `EXPO_PUBLIC_MITRA2_*` | Disiapkan untuk Tugas 3, dibiarkan kosong |
+| `EXPO_PUBLIC_VERIQU_URL`, `EXPO_PUBLIC_VERIQU_KEY` | Base URL Veriqu dan kunci yang diterbitkan Veriqu untuk FlowGanic |
+| `EXPO_PUBLIC_AVELA_URL`, `EXPO_PUBLIC_AVELA_KEY` | Base URL Avela dan kunci yang diterbitkan Avela untuk FlowGanic |
 
 ### Pendekatan mobile first
 

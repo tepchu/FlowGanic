@@ -109,6 +109,10 @@ export const ApiFlowGanic = {
 
 const VERIQU = process.env.EXPO_PUBLIC_VERIQU_URL ?? "https://veriqu.stei.fun/api";
 const AVELA = process.env.EXPO_PUBLIC_AVELA_URL ?? "https://avela.stei.fun/api/v1";
+// Kunci yang diterbitkan masing-masing mitra khusus untuk FlowGanic. Dikirim
+// sebagai X-API-Key, sama seperti kelompok lain memanggil API kami.
+const KUNCI_VERIQU = process.env.EXPO_PUBLIC_VERIQU_KEY ?? "";
+const KUNCI_AVELA = process.env.EXPO_PUBLIC_AVELA_KEY ?? "";
 
 function urlDari(dasar, jalur, kueri) {
   const bagian = Object.entries(kueri ?? {})
@@ -136,22 +140,24 @@ export const ApiVeriqu = {
         filter: saring.join(" && "),
       }),
       {},
-      ""
+      KUNCI_VERIQU
     );
   },
-  ambilKafe: (id) => minta(urlDari(VERIQU, `/cafes/${encodeURIComponent(id)}`), {}, ""),
+  ambilKafe: (id) => minta(urlDari(VERIQU, `/cafes/${encodeURIComponent(id)}`), {}, KUNCI_VERIQU),
 };
 
 // Avela: perkiraan PM2.5 dan panduan kesehatan kabut asap. Dipakai untuk
 // edukasi bahwa pembakaran sampah terbuka memperburuk kualitas udara.
+// Jalur /public adalah kontrak Avela untuk kelompok mitra; semuanya ber-kunci.
 export const ApiAvela = {
   nama: "Avela",
   baseUrl: AVELA,
   cekKesehatan: () => minta(AVELA.replace(/\/v1$/, "") + "/health", {}, ""),
-  daftarArea: () => minta(urlDari(AVELA, "/areas"), {}, ""),
-  peringatan: (areaId) => minta(urlDari(AVELA, `/areas/${encodeURIComponent(areaId)}/advisory`), {}, ""),
-  panduan: () => minta(urlDari(AVELA, "/guidance"), {}, ""),
-  fasilitas: (areaId) => minta(urlDari(AVELA, "/facilities", { areaId }), {}, ""),
+  daftarArea: () => minta(urlDari(AVELA, "/public/areas"), {}, KUNCI_AVELA),
+  peringatan: (areaId) =>
+    minta(urlDari(AVELA, `/public/areas/${encodeURIComponent(areaId)}/advisory`), {}, KUNCI_AVELA),
+  panduan: () => minta(urlDari(AVELA, "/public/guidance"), {}, KUNCI_AVELA),
+  fasilitas: (areaId) => minta(urlDari(AVELA, "/facilities", { areaId }), {}, KUNCI_AVELA),
 };
 
 export const MITRA = [ApiVeriqu, ApiAvela];
