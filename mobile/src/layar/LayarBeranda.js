@@ -15,7 +15,7 @@ import {
 } from "../ui/komponen";
 import { JARAK, JENIS, STATUS, SUDUT, TEKS, WARNA } from "../ui/tema";
 import { kg, tanggalPanjang } from "../ui/format";
-import { kategoriPm25, labelKesegaran } from "../ui/udara";
+import { adaData, kategoriPm25, labelKesegaran } from "../ui/udara";
 import { ApiAvela, ApiFlowGanic } from "../api/ApiService";
 import { useData } from "../konteks/DataContext";
 import { useSesi } from "../konteks/SesiContext";
@@ -52,13 +52,21 @@ export default function LayarBeranda({ navigation }) {
     setTerbaru(hasil.filter((h) => h.status === "fulfilled").map((h) => h.value));
   }, [idRiwayat]);
 
-  // Avela: ambil area pertama yang tersedia beserta perkiraan PM2.5-nya.
+  // Avela: utamakan Bandung. Bila Bandung belum punya perkiraan, tampilkan
+  // area lain yang punya data agar kartu tidak kosong, dengan nama areanya.
   const muatUdara = useCallback(async () => {
     setGalatUdara("");
     try {
       const { items } = await ApiAvela.daftarArea();
       if (!items?.length) return setUdara({ kosong: true });
-      setUdara(await ApiAvela.peringatan(items[0].id));
+      const urut = [...items].sort((a, b) => (b.id === "bandung") - (a.id === "bandung"));
+      let pertama = null;
+      for (const a of urut) {
+        const p = await ApiAvela.peringatan(a.id);
+        pertama ??= p;
+        if (adaData(p)) return setUdara(p);
+      }
+      setUdara(pertama);
     } catch (e) {
       setGalatUdara(e.message);
     }

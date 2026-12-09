@@ -16,8 +16,14 @@ export function kategoriPm25(nilai) {
   return RENTANG.find((r) => nilai <= r.maks);
 }
 
+// Avela bisa mengembalikan area tanpa perkiraan (freshness "unavailable").
+export function adaData(peringatan) {
+  return peringatan?.current?.value !== null && peringatan?.current?.value !== undefined;
+}
+
 export function labelKesegaran(peringatan) {
   if (!peringatan) return "";
+  if (!adaData(peringatan)) return "Avela belum punya data untuk area ini";
   if (peringatan.freshness === "fresh") return "Data terbaru";
   const jam = Math.round((peringatan.ageMinutes ?? 0) / 60);
   if (jam < 48) return `Data ${jam} jam lalu`;

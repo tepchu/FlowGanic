@@ -105,9 +105,11 @@ export default function LayarUdara() {
               </View>
             </>
           ) : null}
-          <Text style={styles.catatan}>
-            Kategori mengikuti rentang ISPU dan bersifat perkiraan model ({data.provider}), bukan hasil alat ukur.
-          </Text>
+          {data.provider ? (
+            <Text style={styles.catatan}>
+              Kategori mengikuti rentang ISPU dan bersifat perkiraan model ({data.provider}), bukan hasil alat ukur.
+            </Text>
+          ) : null}
         </Kartu>
       ) : null}
 
