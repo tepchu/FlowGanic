@@ -240,6 +240,51 @@ class FlowganicTest(unittest.TestCase):
         handler.do_POST()
         self.assertEqual(self.hasil.pop()[0], 401)
 
+    def test_kunci_mitra_per_kelompok(self):
+        app.API_KEY = "kunci-pemilik"
+        handler = self.handler()
+        veriqu = app.buat_kunci("veriqu")
+        avela = app.buat_kunci("Avela")
+
+        def get(path, kunci):
+            handler.path = path
+            handler.headers = {"X-API-Key": kunci}
+            handler.do_GET()
+            return self.hasil.pop()[0]
+
+        # Mitra boleh membaca data rujukan dan agregat
+        for path in ("/api/wilayah", "/api/pengolah", "/api/rekap"):
+            self.assertEqual(get(path, veriqu), 200, path)
+        # ...tetapi tidak boleh membuka permintaan warga maupun menulis
+        permintaan = self.ajukan()
+        self.assertEqual(get(f"/api/permintaan/{permintaan['id']}", veriqu), 403)
+        handler.path = "/api/permintaan"
+        handler.headers = {"X-API-Key": veriqu}
+        handler.do_POST()
+        self.assertEqual(self.hasil.pop()[0], 403)
+
+        # Mencabut Veriqu tidak memengaruhi Avela maupun pemilik
+        app.cabut_kunci("veriqu")
+        self.assertEqual(get("/api/wilayah", veriqu), 401)
+        self.assertEqual(get("/api/wilayah", avela), 200)
+        self.assertEqual(get(f"/api/permintaan/{permintaan['id']}", "kunci-pemilik"), 200)
+        with self.assertRaises(LookupError):
+            app.cabut_kunci("veriqu")
+
+        # Menerbitkan ulang mengaktifkan kunci baru; kunci lama tetap mati
+        baru = app.buat_kunci("veriqu")
+        self.assertEqual(get("/api/rekap", baru), 200)
+        self.assertEqual(get("/api/rekap", veriqu), 401)
+
+        status = {k["kelompok"]: k for k in app.daftar_kunci()}
+        self.assertEqual(set(status), {"veriqu", "avela"})
+        self.assertTrue(status["avela"]["terakhir_dipakai"])
+        with app.koneksi() as db:
+            tersimpan = [r[0] for r in db.execute("SELECT hash FROM kunci_mitra")]
+        self.assertNotIn(baru, tersimpan)  # hanya hash yang disimpan
+        with self.assertRaises(ValueError):
+            app.buat_kunci("bukan nama sah!")
+
     def test_lintas_asal(self):
         handler = self.handler()
         terkirim = []

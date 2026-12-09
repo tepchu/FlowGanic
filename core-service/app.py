@@ -1,8 +1,11 @@
+import hashlib
 import hmac
 import json
 import os
 import re
+import secrets
 import sqlite3
+import sys
 import uuid
 from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,6 +16,9 @@ from zoneinfo import ZoneInfo
 DB_PATH = os.environ.get("DB_PATH", "/tmp/flowganic.db")
 API_KEY = os.environ.get("API_KEY", "")
 TANPA_KUNCI = {"/api", "/api/health"}
+# Kunci mitra hanya boleh membaca data agregat dan rujukan; akun, alamat, dan
+# riwayat permintaan warga tidak pernah dibuka ke kelompok lain.
+JALUR_MITRA = {"/api/wilayah", "/api/pengolah", "/api/rekap"}
 ZONA = ZoneInfo("Asia/Jakarta")
 
 JENIS_SAMPAH = ("ORGANIK", "ANORGANIK", "RESIDU")
@@ -61,6 +67,11 @@ def siapkan_data():
             "id TEXT PRIMARY KEY, penghasil_ref TEXT, wilayah_id TEXT, jenis TEXT,"
             " perkiraan_kg INTEGER, jadwal TEXT, status TEXT, pengolah_id TEXT,"
             " volume_kg INTEGER, dibuat_pada TEXT, diperbarui_pada TEXT)"
+        )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS kunci_mitra ("
+            "kelompok TEXT PRIMARY KEY, hash TEXT UNIQUE, aktif INTEGER,"
+            " dibuat_pada TEXT, dicabut_pada TEXT, terakhir_dipakai TEXT)"
         )
         db.executemany("INSERT OR IGNORE INTO wilayah VALUES (?, ?, ?, ?)", WILAYAH)
         db.executemany("INSERT OR IGNORE INTO pengolah VALUES (?, ?, ?)", PENGOLAH)
@@ -331,11 +342,87 @@ def jalur(path):
     return path.rstrip("/") or "/"
 
 
+# --- Kunci API per kelompok mitra --------------------------------------------
+# Satu kunci per kelompok. Yang disimpan hanya hash SHA-256-nya, sehingga isi
+# database yang bocor tidak bisa dipakai memanggil API. Mencabut satu kelompok
+# berlaku seketika tanpa restart dan tanpa memengaruhi kelompok lain.
+
+def hash_kunci(kunci):
+    return hashlib.sha256(kunci.encode()).hexdigest()
+
+
+def nama_kelompok(kelompok):
+    kelompok = (kelompok or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9-]{2,40}", kelompok):
+        raise ValueError("Nama kelompok hanya huruf kecil, angka, dan tanda hubung (2-40 karakter)")
+    return kelompok
+
+
+def buat_kunci(kelompok):
+    """Terbitkan kunci baru. Bila kelompok sudah punya kunci, kunci lama langsung tidak berlaku."""
+    kelompok = nama_kelompok(kelompok)
+    kunci = secrets.token_hex(24)
+    with koneksi() as db:
+        db.execute(
+            "INSERT INTO kunci_mitra (kelompok, hash, aktif, dibuat_pada) VALUES (?, ?, 1, ?)"
+            " ON CONFLICT(kelompok) DO UPDATE SET hash = excluded.hash, aktif = 1,"
+            " dibuat_pada = excluded.dibuat_pada, dicabut_pada = NULL, terakhir_dipakai = NULL",
+            (kelompok, hash_kunci(kunci), sekarang()),
+        )
+    return kunci
+
+
+def cabut_kunci(kelompok):
+    kelompok = nama_kelompok(kelompok)
+    with koneksi() as db:
+        ubah = db.execute(
+            "UPDATE kunci_mitra SET aktif = 0, dicabut_pada = ? WHERE kelompok = ? AND aktif = 1",
+            (sekarang(), kelompok),
+        ).rowcount
+    if not ubah:
+        raise LookupError(f"Kelompok {kelompok} tidak punya kunci aktif")
+
+
+def daftar_kunci():
+    with koneksi() as db:
+        baris = db.execute(
+            "SELECT kelompok, aktif, dibuat_pada, dicabut_pada, terakhir_dipakai"
+            " FROM kunci_mitra ORDER BY kelompok"
+        ).fetchall()
+    return [dict(b) for b in baris]
+
+
+def kelompok_dari_kunci(kunci):
+    if not kunci:
+        return None
+    with koneksi() as db:
+        b = db.execute(
+            "SELECT kelompok FROM kunci_mitra WHERE hash = ? AND aktif = 1", (hash_kunci(kunci),)
+        ).fetchone()
+        if b:
+            db.execute("UPDATE kunci_mitra SET terakhir_dipakai = ? WHERE kelompok = ?",
+                       (sekarang(), b["kelompok"]))
+    return b["kelompok"] if b else None
+
+
 class Api(BaseHTTPRequestHandler):
-    def diizinkan(self, path):
-        if not API_KEY or path in TANPA_KUNCI:
+    def periksa(self, path, metode):
+        """Autentikasi lalu otorisasi. Mengirim 401/403 sendiri dan mengembalikan
+        False bila request harus berhenti di sini."""
+        if path in TANPA_KUNCI:
             return True
-        return hmac.compare_digest(self.headers.get("X-API-Key", ""), API_KEY)
+        kunci = self.headers.get("X-API-Key", "")
+        if API_KEY and hmac.compare_digest(kunci, API_KEY):
+            return True  # kunci pemilik: aplikasi FlowGanic sendiri
+        if kelompok_dari_kunci(kunci):
+            if metode == "GET" and path in JALUR_MITRA:
+                return True
+            self.kirim(403, {"galat": "Kunci mitra hanya boleh membaca /wilayah, /pengolah, dan /rekap"})
+            return False
+        if not API_KEY:
+            return True  # mode pengembangan lokal tanpa kunci sama sekali
+        self.kirim(401, {"galat": "API key tidak valid atau belum disertakan"})
+        return False
 
     def lintas_asal(self):
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -372,8 +459,8 @@ class Api(BaseHTTPRequestHandler):
         url = url._replace(path=jalur(url.path))
         q = parse_qs(url.query)
         satu = lambda nama: q.get(nama, [None])[0]
-        if not self.diizinkan(url.path):
-            return self.kirim(401, {"galat": "API key tidak valid atau belum disertakan"})
+        if not self.periksa(url.path, "GET"):
+            return
         try:
             if url.path == "/api":
                 return self.kirim(200, INDEKS)
@@ -398,8 +485,8 @@ class Api(BaseHTTPRequestHandler):
     def do_POST(self):
         url = urlparse(self.path)
         url = url._replace(path=jalur(url.path))
-        if not self.diizinkan(url.path):
-            return self.kirim(401, {"galat": "API key tidak valid atau belum disertakan"})
+        if not self.periksa(url.path, "POST"):
+            return
         if url.path != "/api/permintaan":
             return self.kirim(404, TIDAK_DITEMUKAN)
         try:
@@ -417,8 +504,8 @@ class Api(BaseHTTPRequestHandler):
     def do_PATCH(self):
         url = urlparse(self.path)
         url = url._replace(path=jalur(url.path))
-        if not self.diizinkan(url.path):
-            return self.kirim(401, {"galat": "API key tidak valid atau belum disertakan"})
+        if not self.periksa(url.path, "PATCH"):
+            return
         cocok = re.fullmatch(r"/api/permintaan/([A-Za-z0-9-]{1,40})", url.path)
         if not cocok:
             return self.kirim(404, TIDAK_DITEMUKAN)
@@ -432,6 +519,39 @@ class Api(BaseHTTPRequestHandler):
             return self.kirim(400, {"galat": str(exc)})
 
 
+PANDUAN_KUNCI = """Kelola kunci API kelompok mitra:
+  python app.py kunci buat <kelompok>    terbitkan atau ganti kunci
+  python app.py kunci cabut <kelompok>   cabut seketika
+  python app.py kunci daftar             lihat status semua kunci"""
+
+
+def cli_kunci(argumen):
+    siapkan_data()
+    perintah = argumen[0] if argumen else ""
+    try:
+        if perintah == "buat" and len(argumen) == 2:
+            kunci = buat_kunci(argumen[1])
+            print(f"Kunci untuk {nama_kelompok(argumen[1])} (hanya ditampilkan sekali):")
+            print(kunci)
+        elif perintah == "cabut" and len(argumen) == 2:
+            cabut_kunci(argumen[1])
+            print(f"Kunci {nama_kelompok(argumen[1])} dicabut. Panggilan berikutnya dijawab 401.")
+        elif perintah == "daftar":
+            for k in daftar_kunci() or [{"kelompok": "(belum ada kunci mitra)"}]:
+                status = "aktif" if k.get("aktif") else ("dicabut" if "aktif" in k else "")
+                print(k["kelompok"], status, "dibuat", k.get("dibuat_pada"),
+                      "terakhir dipakai", k.get("terakhir_dipakai") or "-")
+        else:
+            print(PANDUAN_KUNCI)
+            return 2
+    except (ValueError, LookupError) as exc:
+        print(f"Gagal: {exc}")
+        return 1
+    return 0
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["kunci"]:
+        sys.exit(cli_kunci(sys.argv[2:]))
     siapkan_data()
     ThreadingHTTPServer(("0.0.0.0", 8000), Api).serve_forever()

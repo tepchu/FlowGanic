@@ -8,7 +8,7 @@ Platform koordinasi digital berbasis data untuk distribusi sampah Kota Bandung, 
 | Base URL | **https://kononkatanya.stei.fun/api** |
 | Dokumentasi interaktif | **https://kononkatanya.stei.fun/api/docs** |
 | Repositori | https://github.com/tepchu/FlowGanic |
-| Autentikasi | Header `X-API-Key` pada semua endpoint kecuali `/health` |
+| Autentikasi | Header `X-API-Key` pada semua endpoint kecuali `/health`; kunci terpisah per kelompok mitra |
 | Wilayah pilot | RW 05 Lebak Siliwangi, Kecamatan Coblong |
 
 ## Masalah yang diselesaikan
@@ -104,15 +104,32 @@ Dokumentasi interaktif tersedia di **https://kononkatanya.stei.fun/api/docs**. T
 
 Status permintaan: `diajukan` belum ada pengolah yang sanggup pada tanggal itu, `dijadwalkan` sudah dicocokkan, `ditolak` tidak ada pengolah yang dapat melayani, `selesai` volume sudah dikonfirmasi.
 
-Kode galat: `400` masukan tidak valid atau permintaan sudah final, `401` API key salah atau belum disertakan, `404` wilayah, permintaan, atau endpoint tidak ditemukan, `429` melewati batas pemanggilan.
+Kode galat: `400` masukan tidak valid atau permintaan sudah final, `401` API key salah, dicabut, atau belum disertakan, `403` kunci mitra dipakai di luar `/wilayah`, `/pengolah`, `/rekap`, `404` wilayah, permintaan, atau endpoint tidak ditemukan, `429` melewati batas pemanggilan.
 
 ## Cara mendapat akses
 
 Semua endpoint kecuali `/health` memerlukan header `X-API-Key`. `/health` sengaja dibiarkan terbuka agar status layanan dan tunnel dapat diperiksa tanpa kredensial.
 
-Kelompok lain yang ingin memakai API ini silakan menghubungi anggota kelompok untuk mendapat API key dan akun uji. Mitra integrasi yang direncanakan pada Tugas 1 adalah kelompok bertema Pendidikan, yang memakai rekap agregat sebagai bahan edukasi pemilahan sampah. **Pertukaran data dibatasi pada `/wilayah`, `/pengolah`, dan `/rekap`**; akun, alamat, dan riwayat permintaan warga tidak pernah dibuka.
+Ada dua jenis kunci:
 
-Gateway membatasi 5 request per detik per alamat IP dengan burst 20; lampaui itu dan jawabannya `429`. Kunci tidak pernah disimpan di repositori, nilainya hanya ada pada `.env` di STB.
+| Kunci | Pemegang | Hak akses | Disimpan di |
+| --- | --- | --- | --- |
+| Pemilik | Aplikasi FlowGanic | Semua endpoint | `.env` di STB (`API_KEY`) |
+| Mitra | Satu kunci per kelompok (Veriqu, Avela) | Hanya `GET /wilayah`, `/pengolah`, `/rekap`; selain itu `403` | Tabel `kunci_mitra`, **hanya hash SHA-256** |
+
+Kelompok lain menghubungi anggota kelompok untuk mendapat kunci mitra. **Pertukaran data dibatasi pada `/wilayah`, `/pengolah`, dan `/rekap`**; akun, alamat, dan riwayat permintaan warga tidak pernah dibuka.
+
+Kunci mitra dikelola dari dalam kontainer, tanpa restart:
+
+```sh
+docker exec flowganic-core-service-1 python app.py kunci buat veriqu    # terbitkan, ditampilkan sekali
+docker exec flowganic-core-service-1 python app.py kunci cabut veriqu   # cabut seketika
+docker exec flowganic-core-service-1 python app.py kunci daftar         # status dan waktu terakhir dipakai
+```
+
+Mencabut satu kelompok langsung membuat kuncinya dijawab `401` tanpa memengaruhi kelompok lain maupun aplikasi. `buat` pada kelompok yang sudah punya kunci menggantinya, dan kunci lama langsung tidak berlaku.
+
+Gateway membatasi 5 request per detik per pengguna dengan burst 20; lampaui itu dan jawabannya `429`. Di balik tunnel, pengguna dikenali dari header `CF-Connecting-IP`, bukan IP cloudflared. Kunci tidak pernah disimpan di repositori.
 
 ## Contoh request
 
@@ -280,7 +297,7 @@ Per 20 November 2026:
 
 | Pemeriksaan | Hasil |
 | --- | --- |
-| `python3 -m unittest` | 17 tes lulus |
+| `python3 -m unittest` | 18 tes lulus |
 | `docker compose config` | Valid |
 | Batas CPU/memori di STB | `500000000`/`268435456` dan `250000000`/`67108864` |
 | `cek-api.sh` terhadap container | 14 dari 14 lulus |
