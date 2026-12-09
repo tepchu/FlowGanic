@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 DB_PATH = os.environ.get("DB_PATH", "/tmp/flowganic.db")
 API_KEY = os.environ.get("API_KEY", "")
-TANPA_KUNCI = {"/api/health"}
+TANPA_KUNCI = {"/api", "/api/health"}
 ZONA = ZoneInfo("Asia/Jakarta")
 
 JENIS_SAMPAH = ("ORGANIK", "ANORGANIK", "RESIDU")
@@ -308,6 +308,29 @@ def rekap(wilayah_id=None, jenis=None, dari=None, sampai=None):
     }
 
 
+INDEKS = {
+    "layanan": "flowganic",
+    "pesan": "FlowGanic API. Endpoint selain /api/health butuh header X-API-Key.",
+    "dokumentasi": "/api/docs/",
+    "openapi": "/api/openapi.yaml",
+    "endpoint": [
+        "GET /api/health",
+        "GET /api/wilayah",
+        "GET /api/pengolah",
+        "GET /api/rekap",
+        "POST /api/permintaan",
+        "GET /api/permintaan/{id}",
+        "PATCH /api/permintaan/{id}",
+    ],
+}
+TIDAK_DITEMUKAN = {"galat": "Endpoint tidak ditemukan", "dokumentasi": "/api/docs/"}
+
+
+def jalur(path):
+    """Samakan /api/health/ dengan /api/health."""
+    return path.rstrip("/") or "/"
+
+
 class Api(BaseHTTPRequestHandler):
     def diizinkan(self, path):
         if not API_KEY or path in TANPA_KUNCI:
@@ -346,11 +369,14 @@ class Api(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        url = url._replace(path=jalur(url.path))
         q = parse_qs(url.query)
         satu = lambda nama: q.get(nama, [None])[0]
         if not self.diizinkan(url.path):
             return self.kirim(401, {"galat": "API key tidak valid atau belum disertakan"})
         try:
+            if url.path == "/api":
+                return self.kirim(200, INDEKS)
             if url.path == "/api/health":
                 return self.kirim(200, {"layanan": "flowganic", "status": "ok"})
             if url.path == "/api/wilayah":
@@ -367,14 +393,15 @@ class Api(BaseHTTPRequestHandler):
             return self.kirim(400, {"galat": str(exc)})
         except LookupError as exc:
             return self.kirim(404, {"galat": str(exc)})
-        self.kirim(404, {"galat": "Endpoint tidak ditemukan"})
+        self.kirim(404, TIDAK_DITEMUKAN)
 
     def do_POST(self):
         url = urlparse(self.path)
+        url = url._replace(path=jalur(url.path))
         if not self.diizinkan(url.path):
             return self.kirim(401, {"galat": "API key tidak valid atau belum disertakan"})
         if url.path != "/api/permintaan":
-            return self.kirim(404, {"galat": "Endpoint tidak ditemukan"})
+            return self.kirim(404, TIDAK_DITEMUKAN)
         try:
             isi = self.badan()
             hasil = ajukan_permintaan(
@@ -389,11 +416,12 @@ class Api(BaseHTTPRequestHandler):
 
     def do_PATCH(self):
         url = urlparse(self.path)
+        url = url._replace(path=jalur(url.path))
         if not self.diizinkan(url.path):
             return self.kirim(401, {"galat": "API key tidak valid atau belum disertakan"})
         cocok = re.fullmatch(r"/api/permintaan/([A-Za-z0-9-]{1,40})", url.path)
         if not cocok:
-            return self.kirim(404, {"galat": "Endpoint tidak ditemukan"})
+            return self.kirim(404, TIDAK_DITEMUKAN)
         try:
             isi = self.badan()
             return self.kirim(200, perbarui_permintaan(

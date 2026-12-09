@@ -168,7 +168,10 @@ class FlowganicTest(unittest.TestCase):
         permintaan = self.ajukan()
         for path, kode in [
             ("/api/health", 200),
+            ("/api/health/", 200),
+            ("/api/", 200),
             ("/api/wilayah", 200),
+            ("/api/wilayah/", 200),
             ("/api/pengolah?wilayah_id=rw05-lebak-siliwangi&jenis=ORGANIK", 200),
             ("/api/rekap", 200),
             (f"/api/permintaan/{permintaan['id']}", 200),
@@ -215,9 +218,10 @@ class FlowganicTest(unittest.TestCase):
         app.API_KEY = "kunci-uji"
         handler = self.handler()
 
-        handler.path = "/api/health"
-        handler.do_GET()
-        self.assertEqual(self.hasil.pop()[0], 200)
+        for publik in ("/api/health", "/api/health/", "/api/"):
+            handler.path = publik
+            handler.do_GET()
+            self.assertEqual(self.hasil.pop()[0], 200, publik)
 
         handler.path = "/api/wilayah"
         handler.do_GET()
