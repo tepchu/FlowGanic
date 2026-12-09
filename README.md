@@ -319,17 +319,18 @@ Aplikasi React Native (Expo) untuk II3140 PWAM. Mengonsumsi microservice FlowGan
 | Navigasi | React Navigation: native stack + bottom tabs |
 | Bahasa | JavaScript, tanpa TypeScript |
 | Penyimpanan sesi | AsyncStorage |
-| Akun demo | Tiga peran, kata sandi semua `flowganic24` (lihat tabel di bawah) |
+| Akun demo | Empat peran, kata sandi semua `flowganic24` (lihat tabel di bawah) |
 
 ### Akun dan peran
 
-Aplikasi melayani tiga pengguna yang kebutuhannya berbeda, sehingga tiap peran melihat bilah tab, beranda, dan tindakan yang berbeda.
+Aplikasi melayani empat pengguna yang kebutuhannya berbeda, sehingga tiap peran melihat bilah tab, beranda, dan tindakan yang berbeda.
 
 | Peran | Akun demo | Mewakili | Yang dilihat |
 | --- | --- | --- | --- |
 | Warga | `demo@flowganic.id` | Rumah tangga `rt03-rumah-12` | Beranda rekap RW, Aktivitas, Ajukan, Jelajah, Profil |
 | Pengelola kafe | `kafe@flowganic.id` | Bright Cafe dari direktori Veriqu (`kafe-h0nxxybi5ctgyml`) | Beranda berisi organik kafe yang terkelola, Ajukan selalu atas nama kafe, Aktivitas kafe |
 | Petugas pengolah | `petugas@flowganic.id` | Rumah Maggot BSF Lebak Siliwangi (`bsf-lebak`) | Tab Tugas (kapasitas hari ini, perlu dijemput, terlambat, selesai), Rekap, Profil |
+| Koordinator RW | `koordinator@flowganic.id` | RW 05 Lebak Siliwangi | Tab Wilayah (rekap 7 hari, 30 hari, semua; per jenis; pengolah yang melayani dan kapasitasnya), Rekap, Profil. Hanya angka gabungan |
 
 Hanya petugas dari fasilitas yang ditugaskan yang melihat tombol **Sampah sudah diterima** dan **Tolak penugasan**. Warga dan kafe melihat siapa yang akan menjemput dan kapan. Petugas dari fasilitas lain mendapat keterangan bahwa permintaan itu bukan penugasannya.
 
@@ -374,6 +375,11 @@ Stack (navigator terluar)
     │   ├── Rekap              rekapitulasi agregat
     │   └── Profil
     │
+    ├── Tab koordinator RW
+    │   ├── Wilayah            rekap wilayahnya per periode, pengolah yang melayani
+    │   ├── Rekap              rekapitulasi agregat semua wilayah
+    │   └── Profil
+    │
     └── DetailPermintaan, Rekap, Kafe, Udara   ← didorong di atas tab
 ```
 
@@ -386,6 +392,7 @@ Peralihan masuk dan keluar tidak memakai perintah navigasi. `SesiContext` mengub
 | Masuk | Stack | Form surel dan kata sandi, validasi, pesan galat | — |
 | Ajukan | Tab (warga, kafe) | Pilih wilayah dan jenis, isi berat dan tanggal; akun kafe selalu atas nama kafenya | `GET /wilayah`, `POST /permintaan` |
 | Aktivitas | Tab (warga, kafe) | Permintaan milik pengguna, dipisah berjalan dan riwayat | `GET /permintaan?penghasil_ref=` |
+| Wilayah | Tab (koordinator) | Rekap wilayah per periode, per jenis, pengolah yang melayani beserta total kapasitas | `GET /rekap?wilayah_id=&dari=`, `GET /pengolah` |
 | Tugas | Tab (petugas) | Kapasitas hari ini, perlu dijemput, terlambat, selesai, buka dengan kode | `GET /permintaan?pengolah_id=`, `GET /pengolah` |
 | Pengolah | Tab | Daftar fasilitas dengan saringan wilayah dan jenis | `GET /wilayah`, `GET /pengolah` |
 | Rekap | Tab | Total terkelola dan rincian per jenis sampah | `GET /wilayah`, `GET /rekap` |

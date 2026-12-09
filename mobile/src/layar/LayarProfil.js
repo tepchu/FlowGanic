@@ -24,12 +24,19 @@ const LANGKAH_PETUGAS = [
   { ikon: "swap-horizontal-outline", judul: "Tidak sanggup?", teks: "Tolak penugasan; sistem mengalihkannya ke pengolah lain." },
 ];
 
+const LANGKAH_KOORDINATOR = [
+  { ikon: "map-outline", judul: "Pantau wilayah", teks: "Tab Wilayah merangkum sampah terkelola di RW Anda per periode." },
+  { ikon: "pie-chart-outline", judul: "Baca per jenis", teks: "Lihat jenis sampah mana yang paling banyak dan berapa yang tuntas." },
+  { ikon: "business-outline", judul: "Cek kapasitas", teks: "Pastikan pengolah yang melayani wilayah masih cukup kapasitasnya." },
+  { ikon: "shield-checkmark-outline", judul: "Privasi warga", teks: "Hanya angka gabungan; data per rumah tangga tidak pernah ditampilkan." },
+];
+
 export default function LayarProfil() {
   const { pengguna, keluar } = useSesi();
-  const { pengolah } = useData();
+  const { pengolah, namaWilayah } = useData();
   const peran = pengguna?.peran ?? "warga";
   const fasilitas = pengolah.find((p) => p.id === pengguna?.pengolahId);
-  const langkah = peran === "petugas" ? LANGKAH_PETUGAS : LANGKAH;
+  const langkah = peran === "petugas" ? LANGKAH_PETUGAS : peran === "koordinator" ? LANGKAH_KOORDINATOR : LANGKAH;
   const [terbuka, setTerbuka] = useState(null); // "bantuan" | "teknis"
   const [yakinKeluar, setYakinKeluar] = useState(false);
   const [cek, setCek] = useState({ sibuk: false, hasil: "", galat: "" });
@@ -69,6 +76,11 @@ export default function LayarProfil() {
             <>
               <Baris ikon="business-outline" kiri="Fasilitas" kanan={fasilitas?.nama ?? pengguna?.pengolahId} />
               <Baris ikon="speedometer-outline" kiri="Kapasitas" kanan={fasilitas ? `${kg(fasilitas.kapasitas_kg_per_hari)} / hari` : "—"} terakhir />
+            </>
+          ) : peran === "koordinator" ? (
+            <>
+              <Baris ikon="map-outline" kiri="Wilayah" kanan={namaWilayah(pengguna?.wilayahId)} />
+              <Baris ikon="shield-checkmark-outline" kiri="Akses data" kanan="Rekap agregat saja" terakhir />
             </>
           ) : peran === "kafe" ? (
             <>

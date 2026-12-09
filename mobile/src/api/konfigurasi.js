@@ -17,6 +17,7 @@ export const PERAN = {
   warga: { label: "Warga", ikon: "home-outline" },
   kafe: { label: "Pengelola kafe", ikon: "cafe-outline" },
   petugas: { label: "Petugas pengolah", ikon: "construct-outline" },
+  koordinator: { label: "Koordinator RW", ikon: "people-outline" },
 };
 
 export const AKUN = [
@@ -42,6 +43,14 @@ export const AKUN = [
     peran: "petugas",
     nama: "Petugas BSF Lebak",
     pengolahId: "bsf-lebak",
+  },
+  {
+    surel: "koordinator@flowganic.id",
+    sandi: "flowganic24",
+    peran: "koordinator",
+    nama: "Koordinator RW 05",
+    // Hanya membaca rekap agregat wilayahnya, tidak pernah data per rumah tangga.
+    wilayahId: "rw05-lebak-siliwangi",
   },
 ];
 

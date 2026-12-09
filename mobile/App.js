@@ -19,6 +19,7 @@ import LayarRekap from "./src/layar/LayarRekap";
 import LayarKafe from "./src/layar/LayarKafe";
 import LayarUdara from "./src/layar/LayarUdara";
 import LayarTugas from "./src/layar/LayarTugas";
+import LayarWilayah from "./src/layar/LayarWilayah";
 import { BAYANGAN, WARNA } from "./src/ui/tema";
 
 const Stack = createNativeStackNavigator();
@@ -32,6 +33,7 @@ const IKON = {
   Profil: "person",
   Tugas: "clipboard",
   RekapTab: "bar-chart",
+  Wilayah: "map",
 };
 
 const TEMA = {
@@ -49,7 +51,8 @@ function IkonAjukan({ focused }) {
 }
 
 // Petugas pengolah: kerja harian (tugas, rekap), tanpa tombol Ajukan.
-function TabsPetugas() {
+// Koordinator RW: memantau wilayah lewat angka gabungan, tanpa tombol Ajukan.
+function TabsKerja({ beranda }) {
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
@@ -64,7 +67,7 @@ function TabsPetugas() {
         ),
       })}
     >
-      <Tab.Screen name="Tugas" component={LayarTugas} />
+      {beranda}
       <Tab.Screen
         name="RekapTab"
         component={LayarRekap}
@@ -109,6 +112,10 @@ function Tabs() {
   );
 }
 
+const TabsPetugas = () => <TabsKerja beranda={<Tab.Screen name="Tugas" component={LayarTugas} />} />;
+const TabsKoordinator = () => <TabsKerja beranda={<Tab.Screen name="Wilayah" component={LayarWilayah} />} />;
+const TABS = { petugas: TabsPetugas, koordinator: TabsKoordinator };
+
 function Navigasi() {
   const { pengguna, memuat } = useSesi();
 
@@ -142,7 +149,7 @@ function Navigasi() {
       >
         <Stack.Screen
           name="Utama"
-          component={pengguna.peran === "petugas" ? TabsPetugas : Tabs}
+          component={TABS[pengguna.peran] ?? Tabs}
           options={{ headerShown: false, title: "FlowGanic" }}
         />
         <Stack.Screen name="DetailPermintaan" component={LayarDetailPermintaan} options={{ title: "Detail permintaan" }} />
