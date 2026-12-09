@@ -161,6 +161,22 @@ class FlowganicTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.rekap(dari="bukan-tanggal")
 
+    def test_daftar_permintaan_per_pengolah_dan_penghasil(self):
+        a = self.ajukan(ref="kafe-bright", kg=20)
+        b = self.ajukan(ref="rt03-rumah-12", kg=10, jadwal=besok(4))
+        self.ajukan(ref="rt03-rumah-12", jenis="RESIDU", kg=5)
+        milik_kafe = app.daftar_permintaan(penghasil_ref="kafe-bright")["permintaan"]
+        self.assertEqual([p["id"] for p in milik_kafe], [a["id"]])
+        tugas = app.daftar_permintaan(pengolah_id=a["pengolah_id"], status="dijadwalkan")["permintaan"]
+        self.assertIn(a["id"], [p["id"] for p in tugas])
+        self.assertTrue(all(p["pengolah_id"] == a["pengolah_id"] for p in tugas))
+        self.assertEqual(len(app.daftar_permintaan(penghasil_ref="rt03-rumah-12")["permintaan"]), 2)
+        self.assertEqual(app.daftar_permintaan(penghasil_ref="rt03-rumah-12")["permintaan"][0]["id"], b["id"])
+        with self.assertRaises(ValueError):
+            app.daftar_permintaan()
+        with self.assertRaises(ValueError):
+            app.daftar_permintaan(pengolah_id="x", status="entah")
+
     # --- Lapisan HTTP ---------------------------------------------------------
 
     def test_http_get(self):
@@ -176,6 +192,8 @@ class FlowganicTest(unittest.TestCase):
             ("/api/rekap", 200),
             (f"/api/permintaan/{permintaan['id']}", 200),
             ("/api/permintaan/tidak-ada", 404),
+            ("/api/permintaan?penghasil_ref=rt03-rumah-12", 200),
+            ("/api/permintaan", 400),
             ("/api/pengolah?jenis=KACA", 400),
             ("/api/entah", 404),
         ]:

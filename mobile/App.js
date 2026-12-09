@@ -18,6 +18,7 @@ import LayarDetailPermintaan from "./src/layar/LayarDetailPermintaan";
 import LayarRekap from "./src/layar/LayarRekap";
 import LayarKafe from "./src/layar/LayarKafe";
 import LayarUdara from "./src/layar/LayarUdara";
+import LayarTugas from "./src/layar/LayarTugas";
 import { BAYANGAN, WARNA } from "./src/ui/tema";
 
 const Stack = createNativeStackNavigator();
@@ -29,6 +30,8 @@ const IKON = {
   Aktivitas: "time",
   Jelajah: "compass",
   Profil: "person",
+  Tugas: "clipboard",
+  RekapTab: "bar-chart",
 };
 
 const TEMA = {
@@ -45,6 +48,40 @@ function IkonAjukan({ focused }) {
   );
 }
 
+// Petugas pengolah: kerja harian (tugas, rekap), tanpa tombol Ajukan.
+function TabsPetugas() {
+  return (
+    <Tab.Navigator
+      screenOptions={({ route }) => ({
+        headerShown: false,
+        tabBarActiveTintColor: WARNA.utama,
+        tabBarInactiveTintColor: WARNA.teksPudar,
+        tabBarLabelStyle: styles.labelTab,
+        tabBarStyle: styles.bilahTab,
+        tabBarLabelPosition: "below-icon",
+        tabBarIcon: ({ color, focused, size }) => (
+          <Ionicons name={focused ? IKON[route.name] : `${IKON[route.name]}-outline`} size={size - 2} color={color} />
+        ),
+      })}
+    >
+      <Tab.Screen name="Tugas" component={LayarTugas} />
+      <Tab.Screen
+        name="RekapTab"
+        component={LayarRekap}
+        options={{
+          title: "Rekap",
+          headerShown: true,
+          headerShadowVisible: false,
+          headerStyle: { backgroundColor: WARNA.latar },
+          headerTitleStyle: { color: WARNA.teks, fontWeight: "600" },
+        }}
+      />
+      <Tab.Screen name="Profil" component={LayarProfil} />
+    </Tab.Navigator>
+  );
+}
+
+// Warga dan pengelola kafe: mengajukan dan memantau penjemputan.
 function Tabs() {
   return (
     <Tab.Navigator
@@ -103,7 +140,11 @@ function Navigasi() {
           contentStyle: { backgroundColor: WARNA.latar },
         }}
       >
-        <Stack.Screen name="Utama" component={Tabs} options={{ headerShown: false, title: "FlowGanic" }} />
+        <Stack.Screen
+          name="Utama"
+          component={pengguna.peran === "petugas" ? TabsPetugas : Tabs}
+          options={{ headerShown: false, title: "FlowGanic" }}
+        />
         <Stack.Screen name="DetailPermintaan" component={LayarDetailPermintaan} options={{ title: "Detail permintaan" }} />
         <Stack.Screen name="Rekap" component={LayarRekap} options={{ title: "Rekap" }} />
         <Stack.Screen name="Kafe" component={LayarKafe} options={({ route }) => ({ title: route.params?.nama ?? "Kafe" })} />

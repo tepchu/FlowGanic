@@ -97,6 +97,7 @@ Dokumentasi interaktif tersedia di **https://kononkatanya.stei.fun/api/docs**. T
 | GET | `/health` | tidak | — | Status service |
 | GET | `/wilayah` | ya | — | Wilayah layanan, pilot ditandai |
 | GET | `/pengolah` | ya | Query `wilayah_id`, `jenis` | Pengolah, kapasitas, cakupan layanan |
+| GET | `/permintaan` | ya (pemilik) | Query `penghasil_ref` atau `pengolah_id`, opsional `status` | Permintaan milik satu penghasil, atau tugas satu pengolah |
 | POST | `/permintaan` | ya | JSON pengajuan penjemputan | Permintaan beserta pengolah hasil pencocokan |
 | GET | `/permintaan/{id}` | ya | — | Status terkini permintaan |
 | PATCH | `/permintaan/{id}` | ya | JSON `aksi`, `volume_kg` | Permintaan setelah diperbarui |
@@ -297,7 +298,7 @@ Per 20 November 2026:
 
 | Pemeriksaan | Hasil |
 | --- | --- |
-| `python3 -m unittest` | 18 tes lulus |
+| `python3 -m unittest` | 19 tes lulus |
 | `docker compose config` | Valid |
 | Batas CPU/memori di STB | `500000000`/`268435456` dan `250000000`/`67108864` |
 | `cek-api.sh` terhadap container | 14 dari 14 lulus |
@@ -318,7 +319,19 @@ Aplikasi React Native (Expo) untuk II3140 PWAM. Mengonsumsi microservice FlowGan
 | Navigasi | React Navigation: native stack + bottom tabs |
 | Bahasa | JavaScript, tanpa TypeScript |
 | Penyimpanan sesi | AsyncStorage |
-| Akun demo | `demo@flowganic.id` / `flowganic24` |
+| Akun demo | Tiga peran, kata sandi semua `flowganic24` (lihat tabel di bawah) |
+
+### Akun dan peran
+
+Aplikasi melayani tiga pengguna yang kebutuhannya berbeda, sehingga tiap peran melihat bilah tab, beranda, dan tindakan yang berbeda.
+
+| Peran | Akun demo | Mewakili | Yang dilihat |
+| --- | --- | --- | --- |
+| Warga | `demo@flowganic.id` | Rumah tangga `rt03-rumah-12` | Beranda rekap RW, Aktivitas, Ajukan, Jelajah, Profil |
+| Pengelola kafe | `kafe@flowganic.id` | Bright Cafe dari direktori Veriqu (`kafe-h0nxxybi5ctgyml`) | Beranda berisi organik kafe yang terkelola, Ajukan selalu atas nama kafe, Aktivitas kafe |
+| Petugas pengolah | `petugas@flowganic.id` | Rumah Maggot BSF Lebak Siliwangi (`bsf-lebak`) | Tab Tugas (kapasitas hari ini, perlu dijemput, terlambat, selesai), Rekap, Profil |
+
+Hanya petugas dari fasilitas yang ditugaskan yang melihat tombol **Sampah sudah diterima** dan **Tolak penugasan**. Warga dan kafe melihat siapa yang akan menjemput dan kapan. Petugas dari fasilitas lain mendapat keterangan bahwa permintaan itu bukan penugasannya.
 
 ### Kerangka aplikasi
 
@@ -330,7 +343,8 @@ Struktur dipisah menurut peran agar tiap bagian dapat diuji dan diganti sendiri-
 | `src/api/ApiService.js` | Satu-satunya tempat pemanggilan HTTP keluar |
 | `src/api/konfigurasi.js` | Base URL, API key, akun demo, kode penghasil |
 | `src/konteks/SesiContext.js` | Status login, simpan dan hapus sesi |
-| `src/layar/` | Lima layar aplikasi |
+| `src/konteks/DataContext.js` | Data rujukan dan daftar permintaan milik pengguna yang masuk |
+| `src/layar/` | Layar aplikasi, termasuk `LayarTugas.js` khusus petugas |
 | `src/ui/komponen.js` | Komponen pakai-ulang: Wadah, Kartu, Kolom, Pilihan, Baris, Tombol, Pesan, Lencana |
 | `src/ui/responsif.js` | Titik ubah mobile first |
 | `src/ui/tema.js` | Warna jenis sampah, warna status, jarak |
@@ -346,15 +360,21 @@ Stack (navigator terluar)
 │
 ├── Masuk                      ← tampil bila belum ada sesi
 │
-└── Utama                      ← tampil bila sesi ada
+└── Utama                      ← tampil bila sesi ada; isi tab mengikuti peran
     │
-    ├── Tab
-    │   ├── Ajukan             form penjemputan + permintaan terakhir
-    │   ├── Pengolah           fasilitas penerima dan kapasitasnya
+    ├── Tab warga & kafe
+    │   ├── Beranda            ringkasan, aksi cepat, kualitas udara
+    │   ├── Aktivitas          permintaan milik pengguna
+    │   ├── Ajukan  (+)        form penjemputan
+    │   ├── Jelajah            pengolah dan kafe sekitar
+    │   └── Profil
+    │
+    ├── Tab petugas
+    │   ├── Tugas              kapasitas hari ini dan daftar penjemputan
     │   ├── Rekap              rekapitulasi agregat
-    │   └── Profil             status layanan dan keluar
+    │   └── Profil
     │
-    └── DetailPermintaan       ← didorong dari Ajukan
+    └── DetailPermintaan, Rekap, Kafe, Udara   ← didorong di atas tab
 ```
 
 Peralihan masuk dan keluar tidak memakai perintah navigasi. `SesiContext` mengubah status, lalu stack merender cabang yang sesuai. Akibatnya layar bertab tidak mungkin terbuka tanpa sesi, dan tombol kembali tidak dapat mengembalikan pengguna ke halaman dalam setelah keluar.
@@ -364,11 +384,13 @@ Peralihan masuk dan keluar tidak memakai perintah navigasi. `SesiContext` mengub
 | Layar | Letak | Isi | Endpoint |
 | --- | --- | --- | --- |
 | Masuk | Stack | Form surel dan kata sandi, validasi, pesan galat | — |
-| Ajukan | Tab | Pilih wilayah dan jenis, isi berat dan tanggal, lalu daftar permintaan terakhir | `GET /wilayah`, `POST /permintaan`, `GET /permintaan/{id}` |
+| Ajukan | Tab (warga, kafe) | Pilih wilayah dan jenis, isi berat dan tanggal; akun kafe selalu atas nama kafenya | `GET /wilayah`, `POST /permintaan` |
+| Aktivitas | Tab (warga, kafe) | Permintaan milik pengguna, dipisah berjalan dan riwayat | `GET /permintaan?penghasil_ref=` |
+| Tugas | Tab (petugas) | Kapasitas hari ini, perlu dijemput, terlambat, selesai, buka dengan kode | `GET /permintaan?pengolah_id=`, `GET /pengolah` |
 | Pengolah | Tab | Daftar fasilitas dengan saringan wilayah dan jenis | `GET /wilayah`, `GET /pengolah` |
 | Rekap | Tab | Total terkelola dan rincian per jenis sampah | `GET /wilayah`, `GET /rekap` |
 | Profil | Tab | Identitas pengguna, base URL, cek status layanan, status mitra, keluar | `GET /health` |
-| DetailPermintaan | Stack | Status, pengolah hasil pencocokan, tindakan pengolah | `GET /permintaan/{id}`, `PATCH /permintaan/{id}` |
+| DetailPermintaan | Stack | Status, pengolah hasil pencocokan; tindakan hanya untuk petugas yang ditugaskan | `GET /permintaan/{id}`, `PATCH /permintaan/{id}` |
 
 Tiap layar yang memanggil jaringan memiliki tiga keadaan: sedang memuat dengan indikator, berhasil, dan gagal dengan pesan beserta tombol coba lagi. Layar yang menampilkan data contoh selalu menyertakan label sumbernya, sehingga pengguna tidak menyangka itu informasi operasional.
 

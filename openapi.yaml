@@ -81,6 +81,34 @@ paths:
         '400': {description: Jenis sampah tidak dikenal}
         '401': {description: API key tidak valid atau belum disertakan}
   /permintaan:
+    get:
+      summary: Daftar permintaan milik satu penghasil atau tugas satu pengolah
+      description: >
+        Dipakai layar Aktivitas (warga dan kafe, saring `penghasil_ref`) dan
+        layar Tugas petugas pengolah (saring `pengolah_id`). Salah satu saringan
+        wajib diisi agar seluruh isi tabel tidak pernah terbaca sekaligus.
+        Hanya untuk kunci pemilik; kunci mitra dijawab 403. Paling banyak 100
+        baris, terbaru lebih dahulu.
+      parameters:
+        - {name: penghasil_ref, in: query, schema: {type: string}, example: rt03-rumah-12}
+        - {name: pengolah_id, in: query, schema: {type: string}, example: bsf-lebak}
+        - name: status
+          in: query
+          schema: {type: string, enum: [diajukan, dijadwalkan, ditolak, selesai]}
+      responses:
+        '200':
+          description: Daftar permintaan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  permintaan:
+                    type: array
+                    items: {$ref: '#/components/schemas/Permintaan'}
+        '400': {description: Tidak ada saringan, atau status tidak dikenal}
+        '401': {description: API key tidak valid atau belum disertakan}
+        '403': {description: Kunci mitra tidak berhak mengakses endpoint ini}
     post:
       summary: Ajukan penjemputan sampah
       description: >

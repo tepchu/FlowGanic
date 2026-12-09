@@ -18,6 +18,7 @@ import { isoLokal, tambahHari, tanggalPanjang } from "../ui/format";
 import { PENGHASIL_REF } from "../api/konfigurasi";
 import { ApiFlowGanic } from "../api/ApiService";
 import { useData } from "../konteks/DataContext";
+import { useSesi } from "../konteks/SesiContext";
 
 const HARI = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
@@ -38,6 +39,9 @@ function opsiTanggal(jumlah = 14) {
 
 export default function LayarAjukan({ navigation, route }) {
   const { wilayah, galatRujukan, muatRujukan, namaWilayah, simpanId } = useData();
+  const { pengguna } = useSesi();
+  // Akun kafe selalu mengajukan atas nama kafenya sendiri.
+  const kafeSaya = pengguna?.peran === "kafe" ? { ref: pengguna.penghasilRef, nama: pengguna.nama, tetap: true } : null;
   const tanggal = useMemo(() => opsiTanggal(), []);
 
   const [wilayahId, setWilayahId] = useState(null);
@@ -48,11 +52,11 @@ export default function LayarAjukan({ navigation, route }) {
   const [sibuk, setSibuk] = useState(false);
   // Penghasil bawaan adalah rumah pengguna; dari layar kafe (Veriqu) bisa
   // diganti menjadi kafe tersebut.
-  const [penghasil, setPenghasil] = useState(null);
+  const [penghasil, setPenghasil] = useState(kafeSaya);
 
   useEffect(() => {
     const p = route.params;
-    if (p?.penghasil) setPenghasil(p.penghasil);
+    if (p?.penghasil && !kafeSaya) setPenghasil(p.penghasil);
     if (p?.jenis) setJenis(p.jenis);
   }, [route.params]);
 
@@ -72,7 +76,7 @@ export default function LayarAjukan({ navigation, route }) {
     setGalat("");
     try {
       const p = await ApiFlowGanic.ajukanPermintaan({
-        penghasilRef: penghasil?.ref ?? PENGHASIL_REF,
+        penghasilRef: penghasil?.ref ?? pengguna?.penghasilRef ?? PENGHASIL_REF,
         wilayahId,
         jenis,
         perkiraanKg: Number(berat),
@@ -101,7 +105,7 @@ export default function LayarAjukan({ navigation, route }) {
             <Text style={styles.atasNamaLabel}>Atas nama kafe</Text>
             <Text style={styles.atasNamaTeks}>{penghasil.nama}</Text>
           </View>
-          <Pressable
+          {penghasil.tetap ? null : <Pressable
             onPress={() => {
               setPenghasil(null);
               navigation.setParams({ penghasil: undefined, jenis: undefined });
@@ -111,7 +115,7 @@ export default function LayarAjukan({ navigation, route }) {
             hitSlop={10}
           >
             <Ikon name="close-circle" size={22} color={WARNA.teksPudar} />
-          </Pressable>
+          </Pressable>}
         </View>
       ) : null}
 

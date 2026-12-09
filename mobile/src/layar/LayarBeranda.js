@@ -30,7 +30,8 @@ function sapaan() {
 
 export default function LayarBeranda({ navigation }) {
   const { pengguna } = useSesi();
-  const { idRiwayat } = useData();
+  const { muatMilik } = useData();
+  const kafe = pengguna?.peran === "kafe";
   const [rekap, setRekap] = useState(null);
   const [galatRekap, setGalatRekap] = useState("");
   const [terbaru, setTerbaru] = useState(null);
@@ -48,9 +49,12 @@ export default function LayarBeranda({ navigation }) {
   }, []);
 
   const muatTerbaru = useCallback(async () => {
-    const hasil = await Promise.allSettled(idRiwayat.slice(0, 3).map((id) => ApiFlowGanic.lacakPermintaan(id)));
-    setTerbaru(hasil.filter((h) => h.status === "fulfilled").map((h) => h.value));
-  }, [idRiwayat]);
+    try {
+      setTerbaru(await muatMilik());
+    } catch {
+      setTerbaru([]);
+    }
+  }, [muatMilik]);
 
   // Avela: utamakan Bandung. Bila Bandung belum punya perkiraan, tampilkan
   // area lain yang punya data agar kartu tidak kosong, dengan nama areanya.
@@ -94,7 +98,14 @@ export default function LayarBeranda({ navigation }) {
     setMenyegarkan(false);
   }
 
-  const total = rekap?.total;
+  // Warga melihat rekap RW; kafe melihat hasil kafenya sendiri.
+  const total = kafe
+    ? terbaru && {
+        terkelola_kg: terbaru.filter((p) => p.status === "selesai").reduce((n, p) => n + p.volume_kg, 0),
+        permintaan: terbaru.length,
+        selesai: terbaru.filter((p) => p.status === "selesai").length,
+      }
+    : rekap?.total;
   const kat = udara && !udara.kosong ? kategoriPm25(udara.current?.value) : null;
 
   return (
@@ -119,16 +130,25 @@ export default function LayarBeranda({ navigation }) {
 
       <Text style={styles.sapa}>{sapaan()},</Text>
       <Text style={styles.judul}>{pengguna?.nama ?? "Warga"}</Text>
+      {kafe ? (
+        <View style={styles.peran}>
+          <Ikon name="cafe-outline" size={14} color={WARNA.utama} />
+          <Text style={styles.peranTeks}>Pengelola kafe · ampas kopi & sisa makanan</Text>
+        </View>
+      ) : null}
 
       {/* Kartu utama: total sampah terkelola */}
-      <KartuHero onPress={() => navigation.navigate("Rekap")} labelAkses="Lihat rekap lengkap">
+      <KartuHero
+        onPress={() => navigation.navigate(kafe ? "Aktivitas" : "Rekap")}
+        labelAkses={kafe ? "Lihat semua penjemputan kafe" : "Lihat rekap lengkap"}
+      >
         <View style={styles.heroAtas}>
-          <Text style={styles.heroLabel}>Sampah terkelola</Text>
+          <Text style={styles.heroLabel}>{kafe ? "Organik kafe terkelola" : "Sampah terkelola"}</Text>
           <View style={styles.heroPil}>
-            <Text style={styles.heroPilTeks}>RW 05 · Coblong</Text>
+            <Text style={styles.heroPilTeks}>{kafe ? "Kafe · Coblong" : "RW 05 · Coblong"}</Text>
           </View>
         </View>
-        {galatRekap ? (
+        {galatRekap && !kafe ? (
           <Text style={styles.heroGalat}>Rekap belum termuat. Tarik ke bawah untuk mencoba lagi.</Text>
         ) : (
           <>
@@ -143,7 +163,7 @@ export default function LayarBeranda({ navigation }) {
                 <Text style={styles.heroNilai}>{total?.selesai ?? "—"}</Text>
               </View>
               <View style={styles.heroPanah}>
-                <Text style={styles.heroKecil}>Rekap</Text>
+                <Text style={styles.heroKecil}>{kafe ? "Aktivitas" : "Rekap"}</Text>
                 <Ikon name="arrow-forward" size={18} color="#fff" />
               </View>
             </View>
@@ -155,7 +175,11 @@ export default function LayarBeranda({ navigation }) {
       <View style={styles.aksi}>
         <AksiCepat ikon="add" label="Ajukan" onPress={() => navigation.navigate("Ajukan")} />
         <AksiCepat ikon="time-outline" label="Aktivitas" onPress={() => navigation.navigate("Aktivitas")} />
-        <AksiCepat ikon="cafe-outline" label="Kafe" onPress={() => navigation.navigate("Jelajah", { tab: "kafe" })} />
+        {kafe ? (
+          <AksiCepat ikon="cloudy-outline" label="Udara" onPress={() => navigation.navigate("Udara")} />
+        ) : (
+          <AksiCepat ikon="cafe-outline" label="Kafe" onPress={() => navigation.navigate("Jelajah", { tab: "kafe" })} />
+        )}
         <AksiCepat ikon="business-outline" label="Pengolah" onPress={() => navigation.navigate("Jelajah", { tab: "pengolah" })} />
       </View>
 
@@ -209,7 +233,7 @@ export default function LayarBeranda({ navigation }) {
         </Kartu>
       ) : (
         <Kartu style={styles.daftar}>
-          {terbaru.map((p, i) => (
+          {terbaru.slice(0, 3).map((p, i) => (
             <BarisDaftar
               key={p.id}
               ikon={JENIS[p.jenis].ikon}
@@ -218,7 +242,7 @@ export default function LayarBeranda({ navigation }) {
               sub={tanggalPanjang(p.jadwal)}
               kanan={<LencanaStatus status={p.status} />}
               onPress={() => navigation.navigate("DetailPermintaan", { id: p.id })}
-              terakhir={i === terbaru.length - 1}
+              terakhir={i === Math.min(terbaru.length, 3) - 1}
             />
           ))}
         </Kartu>
@@ -245,6 +269,8 @@ const styles = StyleSheet.create({
   inisial: { fontSize: 16, fontWeight: "700", color: WARNA.utama },
   sapa: { ...TEKS.isi, color: WARNA.teksRedup },
   judul: { ...TEKS.besar, color: WARNA.teks, marginBottom: JARAK.lg },
+  peran: { flexDirection: "row", alignItems: "center", gap: JARAK.xs, marginTop: -JARAK.md, marginBottom: JARAK.lg },
+  peranTeks: { ...TEKS.kecil, color: WARNA.utama, fontWeight: "600" },
 
   heroAtas: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   heroLabel: { fontSize: 14, fontWeight: "500", color: "rgba(255,255,255,0.85)" },

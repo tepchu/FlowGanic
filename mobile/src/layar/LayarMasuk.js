@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ikon, Kartu, Kolom, Layar, Pesan, Tombol } from "../ui/komponen";
 import { JARAK, SUDUT, TEKS, WARNA } from "../ui/tema";
-import { AKUN_DEMO } from "../api/konfigurasi";
+import { AKUN, PERAN } from "../api/konfigurasi";
 import { useSesi } from "../konteks/SesiContext";
 
 function periksa(surel, sandi) {
@@ -41,9 +41,9 @@ export default function LayarMasuk() {
   }
 
   // Heuristik #7 (efisiensi): penguji tidak perlu menyalin kredensial demo.
-  function isiDemo() {
-    setSurel(AKUN_DEMO.surel);
-    setSandi(AKUN_DEMO.sandi);
+  function isiDemo(akun) {
+    setSurel(akun.surel);
+    setSandi(akun.sandi);
     setGalat({});
     setPesan("");
   }
@@ -107,17 +107,26 @@ export default function LayarMasuk() {
         />
         <Tombol label="Masuk" onPress={kirim} sibuk={sibuk} />
 
-        <Kartu style={styles.demo} onPress={isiDemo} labelAkses="Isi otomatis dengan akun demo">
-          <View style={styles.demoBaris}>
-            <Ikon name="key-outline" size={20} color={WARNA.utama} />
-            <View style={styles.lentur}>
-              <Text style={styles.demoJudul}>Pakai akun demo</Text>
-              <Text style={styles.demoTeks}>
-                {AKUN_DEMO.surel} · {AKUN_DEMO.sandi}
-              </Text>
-            </View>
-            <Text style={styles.demoAksi}>Isi</Text>
-          </View>
+        <Text style={styles.demoKepala}>Akun demo · kata sandi semua {AKUN[0].sandi}</Text>
+        <Kartu style={styles.demo}>
+          {AKUN.map((akun, i) => (
+            <Pressable
+              key={akun.surel}
+              onPress={() => isiDemo(akun)}
+              accessibilityRole="button"
+              accessibilityLabel={`Isi otomatis akun ${PERAN[akun.peran].label}`}
+              style={({ pressed }) => [styles.demoBaris, i > 0 && styles.demoPemisah, pressed && styles.ditekan]}
+            >
+              <View style={styles.demoIkon}>
+                <Ikon name={PERAN[akun.peran].ikon} size={18} color={WARNA.utama} />
+              </View>
+              <View style={styles.lentur}>
+                <Text style={styles.demoJudul}>{PERAN[akun.peran].label}</Text>
+                <Text style={styles.demoTeks}>{akun.surel}</Text>
+              </View>
+              <Text style={styles.demoAksi}>Isi</Text>
+            </Pressable>
+          ))}
         </Kartu>
       </Layar>
     </KeyboardAvoidingView>
@@ -140,8 +149,15 @@ const styles = StyleSheet.create({
   namaMerek: { ...TEKS.besar, color: WARNA.teks },
   slogan: { ...TEKS.isi, color: WARNA.teksRedup, textAlign: "center", marginTop: JARAK.xs },
   mata: { paddingHorizontal: JARAK.md, height: 48, justifyContent: "center" },
-  demo: { marginTop: JARAK.lg },
-  demoBaris: { flexDirection: "row", alignItems: "center", gap: JARAK.md },
+  demoKepala: { ...TEKS.kecil, color: WARNA.teksRedup, marginTop: JARAK.lg, marginBottom: JARAK.sm },
+  demo: { paddingVertical: JARAK.xs },
+  demoBaris: { flexDirection: "row", alignItems: "center", gap: JARAK.md, paddingVertical: JARAK.sm + 2, minHeight: 48 },
+  demoPemisah: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: WARNA.garis },
+  ditekan: { opacity: 0.6 },
+  demoIkon: {
+    width: 34, height: 34, borderRadius: 17, backgroundColor: WARNA.utamaRedup,
+    alignItems: "center", justifyContent: "center",
+  },
   lentur: { flex: 1 },
   demoJudul: { ...TEKS.isi, fontWeight: "600", color: WARNA.teks },
   demoTeks: { ...TEKS.kecil, color: WARNA.teksRedup },

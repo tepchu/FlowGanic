@@ -232,6 +232,27 @@ def ambil_permintaan(permintaan_id):
     return bentuk(r)
 
 
+def daftar_permintaan(pengolah_id=None, penghasil_ref=None, status=None):
+    """Daftar permintaan milik satu pengolah (layar Tugas petugas) atau satu
+    penghasil (Aktivitas warga dan kafe). Salah satu saringan wajib diisi agar
+    seluruh isi tabel tidak pernah terbaca sekaligus."""
+    if not pengolah_id and not penghasil_ref:
+        raise ValueError("Isi pengolah_id atau penghasil_ref")
+    if status and status not in ("diajukan", "dijadwalkan", "ditolak", "selesai"):
+        raise ValueError("status harus diajukan, dijadwalkan, ditolak, atau selesai")
+    syarat, nilai = [], []
+    for kolom, isi in (("pengolah_id", pengolah_id), ("penghasil_ref", penghasil_ref), ("status", status)):
+        if isi:
+            syarat.append(f"{kolom} = ?")
+            nilai.append(isi)
+    with koneksi() as db:
+        baris = db.execute(
+            "SELECT * FROM permintaan WHERE " + " AND ".join(syarat)
+            + " ORDER BY jadwal DESC, dibuat_pada DESC LIMIT 100", nilai,
+        ).fetchall()
+    return {"permintaan": [bentuk(r) for r in baris]}
+
+
 def perbarui_permintaan(permintaan_id, aksi, volume_kg=None):
     if aksi not in ("terima", "tolak", "selesai"):
         raise ValueError("aksi harus terima, tolak, atau selesai")
@@ -330,6 +351,7 @@ INDEKS = {
         "GET /api/pengolah",
         "GET /api/rekap",
         "POST /api/permintaan",
+        "GET /api/permintaan?pengolah_id=|penghasil_ref=",
         "GET /api/permintaan/{id}",
         "PATCH /api/permintaan/{id}",
     ],
@@ -470,6 +492,9 @@ class Api(BaseHTTPRequestHandler):
                 return self.kirim(200, semua_wilayah())
             if url.path == "/api/pengolah":
                 return self.kirim(200, daftar_pengolah(satu("wilayah_id"), satu("jenis")))
+            if url.path == "/api/permintaan":
+                return self.kirim(200, daftar_permintaan(
+                    satu("pengolah_id"), satu("penghasil_ref"), satu("status")))
             if url.path == "/api/rekap":
                 return self.kirim(200, rekap(satu("wilayah_id"), satu("jenis"),
                                              satu("dari"), satu("sampai")))

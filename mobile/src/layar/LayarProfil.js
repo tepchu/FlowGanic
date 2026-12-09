@@ -2,9 +2,11 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Bagian, Baris, Ikon, Kartu, Konfirmasi, Layar, LencanaStatus, Pesan, Tombol } from "../ui/komponen";
 import { JARAK, TEKS, WARNA } from "../ui/tema";
-import { KONFIG, PENGHASIL_REF } from "../api/konfigurasi";
+import { KONFIG, PENGHASIL_REF, PERAN } from "../api/konfigurasi";
 import { ApiFlowGanic, MITRA } from "../api/ApiService";
 import { useSesi } from "../konteks/SesiContext";
+import { useData } from "../konteks/DataContext";
+import { kg } from "../ui/format";
 
 // Heuristik #10: bantuan singkat yang selalu bisa dibuka, berurutan sesuai
 // alur yang sebenarnya dijalani warga.
@@ -15,8 +17,19 @@ const LANGKAH = [
   { ikon: "checkmark-done-outline", judul: "Tercatat", teks: "Pengolah mengonfirmasi berat, lalu angkanya masuk rekap." },
 ];
 
+const LANGKAH_PETUGAS = [
+  { ikon: "list-outline", judul: "Lihat tugas", teks: "Tab Tugas berisi penjemputan yang dicocokkan sistem ke fasilitas Anda." },
+  { ikon: "car-outline", judul: "Jemput", teks: "Datangi penghasil pada tanggal yang tertera." },
+  { ikon: "scale-outline", judul: "Timbang dan konfirmasi", teks: "Catat berat sebenarnya. Angkanya langsung masuk rekap." },
+  { ikon: "swap-horizontal-outline", judul: "Tidak sanggup?", teks: "Tolak penugasan; sistem mengalihkannya ke pengolah lain." },
+];
+
 export default function LayarProfil() {
   const { pengguna, keluar } = useSesi();
+  const { pengolah } = useData();
+  const peran = pengguna?.peran ?? "warga";
+  const fasilitas = pengolah.find((p) => p.id === pengguna?.pengolahId);
+  const langkah = peran === "petugas" ? LANGKAH_PETUGAS : LANGKAH;
   const [terbuka, setTerbuka] = useState(null); // "bantuan" | "teknis"
   const [yakinKeluar, setYakinKeluar] = useState(false);
   const [cek, setCek] = useState({ sibuk: false, hasil: "", galat: "" });
@@ -44,12 +57,31 @@ export default function LayarProfil() {
         </View>
         <Text style={styles.nama}>{pengguna?.nama}</Text>
         <Text style={styles.surel}>{pengguna?.surel}</Text>
+        <View style={styles.lencanaPeran}>
+          <Ikon name={PERAN[peran].ikon} size={14} color={WARNA.utama} />
+          <Text style={styles.lencanaPeranTeks}>{PERAN[peran].label}</Text>
+        </View>
       </View>
 
       <Bagian judul="Akun">
         <Kartu>
-          <Baris ikon="finger-print-outline" kiri="Kode anonim" kanan={PENGHASIL_REF} />
-          <Baris ikon="location-outline" kiri="Wilayah pilot" kanan="RW 05 Lebak Siliwangi" terakhir />
+          {peran === "petugas" ? (
+            <>
+              <Baris ikon="business-outline" kiri="Fasilitas" kanan={fasilitas?.nama ?? pengguna?.pengolahId} />
+              <Baris ikon="speedometer-outline" kiri="Kapasitas" kanan={fasilitas ? `${kg(fasilitas.kapasitas_kg_per_hari)} / hari` : "—"} terakhir />
+            </>
+          ) : peran === "kafe" ? (
+            <>
+              <Baris ikon="cafe-outline" kiri="Kafe" kanan={pengguna?.nama} />
+              <Baris ikon="link-outline" kiri="Sumber data" kanan="Direktori Veriqu" />
+              <Baris ikon="finger-print-outline" kiri="Kode penghasil" kanan={pengguna?.penghasilRef} terakhir />
+            </>
+          ) : (
+            <>
+              <Baris ikon="finger-print-outline" kiri="Kode anonim" kanan={pengguna?.penghasilRef ?? PENGHASIL_REF} />
+              <Baris ikon="location-outline" kiri="Wilayah pilot" kanan="RW 05 Lebak Siliwangi" terakhir />
+            </>
+          )}
         </Kartu>
       </Bagian>
 
@@ -58,7 +90,7 @@ export default function LayarProfil() {
           <BarisMenu ikon="help-circle-outline" label="Cara kerja FlowGanic" terbuka={terbuka === "bantuan"} onPress={() => alih("bantuan")} />
           {terbuka === "bantuan" ? (
             <View style={styles.isiMenu}>
-              {LANGKAH.map((l, i) => (
+              {langkah.map((l, i) => (
                 <View key={l.judul} style={styles.langkah}>
                   <View style={styles.nomor}>
                     <Text style={styles.nomorTeks}>{i + 1}</Text>
@@ -136,6 +168,11 @@ const styles = StyleSheet.create({
   inisial: { fontSize: 30, fontWeight: "700", color: WARNA.utama },
   nama: { ...TEKS.judul, color: WARNA.teks },
   surel: { ...TEKS.kecil, color: WARNA.teksRedup },
+  lencanaPeran: {
+    flexDirection: "row", alignItems: "center", gap: JARAK.xs, marginTop: JARAK.sm,
+    backgroundColor: WARNA.utamaRedup, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4,
+  },
+  lencanaPeranTeks: { fontSize: 12, fontWeight: "600", color: WARNA.utama },
   tanpaPadding: { padding: 0, overflow: "hidden" },
   menu: { flexDirection: "row", alignItems: "center", gap: JARAK.md, padding: JARAK.md, minHeight: 52 },
   menuTeks: { ...TEKS.isi, color: WARNA.teks, flex: 1 },

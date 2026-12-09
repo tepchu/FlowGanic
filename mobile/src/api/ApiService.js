@@ -87,6 +87,9 @@ export const ApiFlowGanic = {
       }),
     }),
   lacakPermintaan: (id) => minta(url(`/permintaan/${encodeURIComponent(id)}`)),
+  // Permintaan milik satu penghasil (warga/kafe) atau tugas satu pengolah.
+  daftarPermintaan: ({ penghasilRef, pengolahId, status } = {}) =>
+    minta(url("/permintaan", { penghasil_ref: penghasilRef, pengolah_id: pengolahId, status })),
   perbaruiPermintaan: (id, aksi, volumeKg) =>
     minta(url(`/permintaan/${encodeURIComponent(id)}`), {
       method: "PATCH",

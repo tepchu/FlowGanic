@@ -17,6 +17,7 @@ import { JARAK, JENIS, STATUS, TEKS, WARNA } from "../ui/tema";
 import { kg, tanggalPanjang, waktuLalu } from "../ui/format";
 import { ApiFlowGanic } from "../api/ApiService";
 import { useData } from "../konteks/DataContext";
+import { useSesi } from "../konteks/SesiContext";
 
 // Tahapan yang dilalui setiap permintaan, ditampilkan sebagai linimasa agar
 // pengguna tahu sedang di mana dan apa berikutnya (heuristik #1).
@@ -39,6 +40,7 @@ function tahapan(status) {
 export default function LayarDetailPermintaan({ route, navigation }) {
   const { id, asal } = route.params;
   const { namaWilayah, namaPengolah } = useData();
+  const { pengguna } = useSesi();
   const [p, setP] = useState(null);
   const [galat, setGalat] = useState("");
   const [galatAksi, setGalatAksi] = useState("");
@@ -114,6 +116,8 @@ export default function LayarDetailPermintaan({ route, navigation }) {
   const s = STATUS[p.status];
   const j = JENIS[p.jenis];
   const terjadwal = p.status === "dijadwalkan";
+  // Hanya petugas dari fasilitas yang ditugaskan yang boleh menerima/menolak.
+  const petugasIni = pengguna?.peran === "petugas" && p.pengolah_id === pengguna.pengolahId;
 
   return (
     <Layar amanAtas={false} onSegarkan={segarkan} menyegarkan={menyegarkan}>
@@ -184,8 +188,16 @@ export default function LayarDetailPermintaan({ route, navigation }) {
         <Text style={styles.cap}>Terakhir diperbarui {waktuLalu(p.diperbarui_pada)}</Text>
       </Bagian>
 
-      {terjadwal ? (
-        <Bagian judul="Untuk petugas pengolah">
+      {terjadwal && !petugasIni ? (
+        <Pesan nada="info" judul={pengguna?.peran === "petugas" ? "Bukan penugasan fasilitas Anda" : "Siapkan sampah terpilah"}>
+          {pengguna?.peran === "petugas"
+            ? `Permintaan ini ditangani ${namaPengolah(p.pengolah_id)}. Hanya petugas fasilitas itu yang dapat mengonfirmasi.`
+            : `${namaPengolah(p.pengolah_id)} akan menjemput pada ${tanggalPanjang(p.jadwal)}. Petugas mencatat berat sebenarnya saat sampah diterima.`}
+        </Pesan>
+      ) : null}
+
+      {terjadwal && petugasIni ? (
+        <Bagian judul="Tindakan petugas">
           <Kartu>
             <Pesan>{galatAksi}</Pesan>
             {mode === "selesai" ? (
@@ -223,7 +235,7 @@ export default function LayarDetailPermintaan({ route, navigation }) {
         </Bagian>
       ) : null}
 
-      {p.status === "ditolak" ? (
+      {p.status === "ditolak" && pengguna?.peran !== "petugas" ? (
         <Tombol label="Ajukan ulang untuk tanggal lain" ikon="refresh" jenis="sekunder" onPress={() => navigation.navigate("Utama", { screen: "Ajukan" })} />
       ) : null}
     </Layar>
