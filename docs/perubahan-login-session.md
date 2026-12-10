@@ -1,6 +1,6 @@
 # Perubahan login dan sesi FlowGanic
 
-Status: **sudah diimplementasikan dan diuji di branch `Development`; belum diterapkan di STB**. Dokumen ini menggantikan bagian login lokal pada `perubahan-final.md` setelah perubahan ini disinkronkan ke server.
+Status: **sudah diimplementasikan dan diuji; tersedia di branch `main` dan `Development`; belum diterapkan di STB**. Dokumen ini menggantikan bagian login lokal pada `perubahan-final.md` setelah perubahan ini disinkronkan ke server.
 
 ## Keputusan dan alur
 
@@ -29,17 +29,16 @@ Daftar kafe Veriqu tetap dapat dijelajahi semua peran yang login. Tombol pengaju
 
 ## Apa yang harus dilakukan di STB (`ssh root`)
 
-1. **Sinkronkan kode terlebih dahulu.** Implementasi ada di branch `Development`, bukan otomatis di `main` atau STB. Jika STB akan mengikuti `Development`, jalankan setelah memastikan `git status --short` bersih:
+1. **Sinkronkan kode terlebih dahulu.** Implementasi sudah ada di `main`. Jika checkout STB menggunakan `main`, jalankan setelah memastikan `git status --short` bersih:
 
    ```sh
    cd /opt/FlowGanic
    git status --short
-   git fetch origin Development
-   git switch Development
-   git pull --ff-only origin Development
+   git branch --show-current
+   git pull --ff-only origin main
    ```
 
-   Jika `Development` belum ada sebagai branch lokal STB, ganti `git switch Development` dengan `git switch -c Development --track origin/Development`. Jika STB harus tetap memakai `main`, gabungkan perubahan `Development` ke `main` di repositori terlebih dahulu, lalu gunakan `git pull --ff-only origin main`. Jangan menimpa perubahan lokal STB atau menyalin kunci ke repositori.
+   Jika branch yang tampil bukan `main`, jangan jalankan pull di atas: pindah ke `main` dengan `git switch main` jika checkout bersih, atau tarik branch yang memang dipakai STB. Jangan menimpa perubahan lokal STB atau menyalin kunci ke repositori.
 
 2. **Tambahkan empat kata sandi berbeda ke `/opt/FlowGanic/.env`.** Pertahankan `API_KEY`, `GATEWAY_PORT=80`, dan pengaturan tunnel yang sudah bekerja. Buat masing-masing kata sandi acak dengan `openssl rand -hex 24`, simpan hasilnya secara privat, lalu isi:
 
