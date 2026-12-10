@@ -24,7 +24,19 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "test": "jest --testPathIgnorePatterns=/node_modules/ /tests/integrasi/",
+    "test:integrasi": "set -a && . ./.env && set +a && INTEGRASI=1 jest --no-cache tests/integrasi"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "jest": "^30.5.2",
+    "jest-expo": "~58.0.15"
+  },
+  "jest": {
+    "preset": "jest-expo",
+    "testPathIgnorePatterns": [
+      "/node_modules/"
+    ]
+  }
 }

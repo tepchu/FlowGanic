@@ -102,7 +102,9 @@ Total layar: Masuk, Beranda, Aktivitas, Ajukan, Jelajah, Profil, Tugas, Wilayah 
 
 | Uji | Hasil | Di mana |
 | --- | --- | --- |
-| `python3 -m unittest` (core-service) | **19 tes lulus** (termasuk kunci mitra dan `GET /permintaan`) | Lokal |
+| `python3 -m unittest` (core-service) | **23 tes lulus** (kunci mitra, `GET /permintaan`, login Argon2id, refresh, hak akses per peran) | Lokal (image Docker yang sama dengan STB) |
+| `npm test` (Jest, mobile) | **19 unit test lulus**; `fetch` dipalsukan | Lokal |
+| `npm run test:integrasi` (Jest, mobile) | **8 tes lulus** terhadap layanan asli | **STB, Veriqu, Avela** |
 | `GET /permintaan?pengolah_id=bsf-lebak` | 200 | **STB** |
 | `GET /permintaan` tanpa saringan | 400 | **STB** |
 | Kunci tidak dikenal ke `/rekap` | 401 | **STB** |
@@ -110,6 +112,21 @@ Total layar: Masuk, Beranda, Aktivitas, Ajukan, Jelajah, Profil, Tugas, Wilayah 
 | Tampilan petugas dan kafe (Tugas, Detail bertombol, Ajukan terkunci, Detail tanpa tombol) | Sesuai | Backend lokal |
 | Tampilan koordinator: RW 05, 30 hari, 61 kg terkelola, 3 permintaan, 100% tuntas, Organik, 4 pengolah total 650 kg/hari | Sesuai | **STB** |
 | Tiga peran di iPhone lewat Expo Go | Berjalan ("nice works") | **STB** (TC-16) |
+
+## 7b. Tes Jest (untuk pertanyaan penguji)
+
+**"Satu unit test Jest Anda menguji apa?"** Contoh: `tests/ApiService.test.js` › *"401 memicu satu kali refresh lalu request diulang dengan token baru"*. `fetch` dipalsukan: panggilan pertama dijawab 401, lalu fungsi refresh dipanggil, lalu tes memastikan request diulang tepat satu kali dengan header `Authorization: Bearer <token baru>`. Tes lain memastikan kunci Veriqu hanya dikirim ke Veriqu, kunci Avela hanya ke Avela, dan token sesi FlowGanic tidak pernah bocor ke mitra.
+
+| Berkas | Isi (19 unit test) |
+| --- | --- |
+| `tests/ApiService.test.js` | Header per layanan, body JSON pengajuan, saringan kosong dibuang, galat 403/429, jaringan putus, timeout 10 detik, refresh sesi dan batasnya |
+| `tests/format.test.js` | Berat `1.500 kg`, tanggal lokal (bukan UTC), Hari ini/Besok/Kemarin |
+| `tests/udara.test.js` | Kategori PM2.5 ISPU, area tanpa data tidak dipalsukan |
+
+**"Bagaimana Anda menguji integrasi API?"** Dua lapis:
+1. **Unit dengan `fetch` palsu**: memastikan aplikasi mengirim URL, header, dan body yang benar serta menangani setiap kode galat, tanpa bergantung pada server.
+2. **Tes integrasi** (`tests/integrasi/api.test.js`, `npm run test:integrasi`): memanggil STB, Veriqu, dan Avela yang sebenarnya lewat `ApiService` yang sama dengan aplikasi. Isinya: health, sandi salah 401, login warga dan profil dari server, petugas hanya melihat tugas `bsf-lebak`, koordinator 403 untuk wilayah lain dan daftar permintaan, token setelah logout 401, direktori kafe Veriqu, serta area Bandung dan advisory PM2.5 Avela. Hasil: 8/8 lulus.
+Ditambah 23 tes backend Python dan uji curl terhadap STB.
 
 ## 8. Cara demo (urutan disarankan)
 
@@ -141,7 +158,7 @@ Total layar: Masuk, Beranda, Aktivitas, Ajukan, Jelajah, Profil, Tugas, Wilayah 
 - Login masih lokal di perangkat; belum ada endpoint autentikasi pengguna atau token per pengguna.
 - Kunci API pemilik dan kunci mitra ikut dalam bundel aplikasi (wajar untuk tugas; produksi butuh backend-for-frontend atau token per pengguna).
 - Akar domain `/` dikendalikan aaPanel asisten, bukan kelompok.
-- Belum ada tes otomatis sisi mobile (Jest); verifikasi mobile dilakukan manual.
+- Tes Jest sisi mobile menguji logika dan pemanggilan API; belum ada tes render layar (React Native Testing Library). Tampilan per peran diverifikasi manual.
 - APK release (EAS build) masih harus dibuat untuk pengumpulan.
 - Expo Go di iPhone mewajibkan akun Expo yang sama dengan laptop; anggota tim lain menjalankan dari laptopnya sendiri dengan `mobile/.env` yang sama, dan datanya tetap ke STB yang sama.
 
