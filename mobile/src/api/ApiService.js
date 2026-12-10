@@ -61,7 +61,12 @@ async function minta(url, opsi = {}, kunci = null, bolehRefresh = true) {
     if (!respons.ok) {
       if (respons.status === 401 && kunci === null && tokenSesi) {
         if (bolehRefresh && saatPerbaruiSesi) {
-          await saatPerbaruiSesi();
+          try {
+            await saatPerbaruiSesi();
+          } catch (e) {
+            if (e instanceof GalatApi && e.kode !== 401) throw e; // jaringan: sesi tetap disimpan
+            throw new GalatApi("Sesi tidak berlaku. Silakan masuk kembali.", 401);
+          }
           return minta(url, opsi, kunci, false);
         }
         saatSesiHabis?.();

@@ -5,10 +5,14 @@ import { JARAK, JENIS, SUDUT, TEKS, WARNA } from "../ui/tema";
 import { kg, waktuLalu } from "../ui/format";
 import { ApiFlowGanic } from "../api/ApiService";
 import { useData } from "../konteks/DataContext";
+import { useSesi } from "../konteks/SesiContext";
 
 export default function LayarRekap({ navigation }) {
   const { wilayah } = useData();
-  const [wilayahId, setWilayahId] = useState(null);
+  const { pengguna } = useSesi();
+  // Server hanya memberi koordinator rekap wilayahnya sendiri.
+  const wilayahTetap = pengguna?.peran === "koordinator" ? pengguna.wilayahId : null;
+  const [wilayahId, setWilayahId] = useState(wilayahTetap);
   const [rekap, setRekap] = useState(null);
   const [galat, setGalat] = useState("");
   const [menyegarkan, setMenyegarkan] = useState(false);
@@ -45,7 +49,7 @@ export default function LayarRekap({ navigation }) {
     <Layar amanAtas={false} onSegarkan={segarkan} menyegarkan={menyegarkan}>
       <Text style={styles.pengantar}>Sampah yang sudah sampai ke pengolah. Hanya angka gabungan, tanpa data warga.</Text>
 
-      {wilayah.length > 1 ? (
+      {wilayah.length > 1 && !wilayahTetap ? (
         <Pilihan
           nilai={wilayahId}
           onPilih={setWilayahId}
