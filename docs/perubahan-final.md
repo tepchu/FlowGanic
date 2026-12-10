@@ -63,7 +63,7 @@ Kode status yang dipakai: 200, 201, 302 (pengalihan gateway), 400, 401, 403, 404
 | Avela | `https://avela.stei.fun/api/v1` | PM2.5 dan panduan kesehatan → edukasi "jangan bakar sampah" | `X-API-Key` kunci khusus FlowGanic dari Avela; jalur `/public/areas`, `/public/areas/{id}/advisory`, `/public/guidance`, `/facilities` |
 
 - Kunci mitra disimpan di `mobile/.env` (`EXPO_PUBLIC_VERIQU_KEY`, `EXPO_PUBLIC_AVELA_KEY`), tidak masuk git. Kunci ini ikut masuk ke bundel aplikasi saat build, **bukan** disimpan di STB, karena HP yang memanggil Veriqu/Avela langsung.
-- **Avela untuk Bandung:** area Bandung sudah terdaftar tetapi belum punya data PM2.5. Aplikasi menampilkan "Avela belum punya data untuk area ini" dan tidak memalsukan angka. (Pernyataan lama "datanya dari Palangka Raya/Pekanbaru" **sudah usang**.)
+- **Avela untuk Bandung:** per 10 Desember 2026 area Bandung sudah berisi data PM2.5 (perkiraan model CAMS via Open-Meteo, mis. 30 µg/m³, status "fresh"). Bila suatu area belum punya data, aplikasi menampilkan "Avela belum punya data untuk area ini" dan tidak memalsukan angka. (Pernyataan lama "datanya dari Palangka Raya/Pekanbaru" **sudah usang**.)
 - Semua panggilan keluar lewat satu fungsi `minta()` di `ApiService.js` (batas waktu 10 detik, pesan galat seragam).
 
 ## 5. Empat peran pengguna (BARU)
@@ -130,7 +130,7 @@ Total layar: Masuk, Beranda, Aktivitas, Ajukan, Jelajah, Profil, Tugas, Wilayah 
 | Satu API key untuk semua | Dua jenis kunci: pemilik dan per kelompok mitra yang dapat dicabut (bagian 3) |
 | Rate limit dijawab 503 | 429, dihitung per IP pengguna asli |
 | Akar domain mengembalikan 404 | `/api/*` tanpa 404 bawaan; akar `/` dilayani aaPanel karena routing tunnel |
-| Data Avela dari Palangka Raya/Pekanbaru | Bandung terdaftar tapi belum ada data; aplikasi menampilkannya jujur |
+| Data Avela dari Palangka Raya/Pekanbaru | Bandung sudah punya data PM2.5 dari Avela; area tanpa data ditampilkan jujur |
 | Veriqu/Avela dipanggil tanpa kunci | Dipanggil dengan `X-API-Key` khusus FlowGanic |
 | Koordinator/DLH "di luar aplikasi" | Ada peran Koordinator RW dengan tab Wilayah (agregat saja) |
 
