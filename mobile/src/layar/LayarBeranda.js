@@ -14,7 +14,7 @@ import {
   TautanKecil,
 } from "../ui/komponen";
 import { JARAK, JENIS, STATUS, SUDUT, TEKS, WARNA } from "../ui/tema";
-import { kg, tanggalPanjang } from "../ui/format";
+import { kg, tanggalPanjang, waktuLalu } from "../ui/format";
 import { adaData, kategoriPm25, labelKesegaran } from "../ui/udara";
 import { ApiAvela, ApiFlowGanic } from "../api/ApiService";
 import { useData } from "../konteks/DataContext";
@@ -197,7 +197,7 @@ export default function LayarBeranda({ navigation }) {
                 : udara?.kosong
                   ? "Belum ada area dari Avela"
                   : udara
-                    ? `${udara.areaName} · ${labelKesegaran(udara)}`
+                    ? `${udara.areaName} · ${udara.dariCache ? `tersimpan ${waktuLalu(udara.dariCache.disimpanPada)}, Avela tidak terjangkau` : labelKesegaran(udara)}`
                     : "Memuat dari Avela…"}
             </Text>
           </View>

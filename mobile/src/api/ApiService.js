@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import { KONFIG } from "./konfigurasi";
+import { denganCache } from "./cache";
 
 export class GalatApi extends Error {
   constructor(pesan, kode) {
@@ -163,6 +164,9 @@ const AVELA = process.env.EXPO_PUBLIC_AVELA_URL ?? "https://avela.stei.fun/api/v
 const KUNCI_VERIQU = process.env.EXPO_PUBLIC_VERIQU_KEY ?? "";
 const KUNCI_AVELA = process.env.EXPO_PUBLIC_AVELA_KEY ?? "";
 
+// GET ke mitra dengan cache data terakhir. Kunci cache = URL (tanpa API key).
+const mintaMitra = (alamat, kunci) => denganCache(alamat, () => minta(alamat, {}, kunci));
+
 function urlDari(dasar, jalur, kueri) {
   const bagian = Object.entries(kueri ?? {})
     .filter(([, v]) => v !== undefined && v !== null && v !== "")
@@ -181,18 +185,17 @@ export const ApiVeriqu = {
     const saring = [];
     if (kecamatan) saring.push(`area='${kecamatan.replace(/'/g, "")}'`);
     if (cari) saring.push(`name~'${cari.replace(/'/g, "")}'`);
-    return minta(
+    return mintaMitra(
       urlDari(VERIQU, "/cafes", {
         page: halaman,
         perPage: perHalaman,
         sort: "name",
         filter: saring.join(" && "),
       }),
-      {},
       KUNCI_VERIQU
     );
   },
-  ambilKafe: (id) => minta(urlDari(VERIQU, `/cafes/${encodeURIComponent(id)}`), {}, KUNCI_VERIQU),
+  ambilKafe: (id) => mintaMitra(urlDari(VERIQU, `/cafes/${encodeURIComponent(id)}`), KUNCI_VERIQU),
 };
 
 // Avela: perkiraan PM2.5 dan panduan kesehatan kabut asap. Dipakai untuk
@@ -202,11 +205,11 @@ export const ApiAvela = {
   nama: "Avela",
   baseUrl: AVELA,
   cekKesehatan: () => minta(AVELA.replace(/\/v1$/, "") + "/health", {}, ""),
-  daftarArea: () => minta(urlDari(AVELA, "/public/areas"), {}, KUNCI_AVELA),
+  daftarArea: () => mintaMitra(urlDari(AVELA, "/public/areas"), KUNCI_AVELA),
   peringatan: (areaId) =>
-    minta(urlDari(AVELA, `/public/areas/${encodeURIComponent(areaId)}/advisory`), {}, KUNCI_AVELA),
-  panduan: () => minta(urlDari(AVELA, "/public/guidance"), {}, KUNCI_AVELA),
-  fasilitas: (areaId) => minta(urlDari(AVELA, "/facilities", { areaId }), {}, KUNCI_AVELA),
+    mintaMitra(urlDari(AVELA, `/public/areas/${encodeURIComponent(areaId)}/advisory`), KUNCI_AVELA),
+  panduan: () => mintaMitra(urlDari(AVELA, "/public/guidance"), KUNCI_AVELA),
+  fasilitas: (areaId) => mintaMitra(urlDari(AVELA, "/facilities", { areaId }), KUNCI_AVELA),
 };
 
 export const MITRA = [ApiVeriqu, ApiAvela];

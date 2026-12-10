@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
-import { Bagian, Ikon, Kartu, Kerangka, Layar, Pesan, Pilihan } from "../ui/komponen";
+import { Bagian, Ikon, Kartu, Kerangka, Layar, Pesan, Pilihan, CatatanCache } from "../ui/komponen";
 import { JARAK, SUDUT, TEKS, WARNA } from "../ui/tema";
 import { kategoriPm25, labelKesegaran } from "../ui/udara";
 import { ApiAvela } from "../api/ApiService";
@@ -64,6 +64,7 @@ export default function LayarUdara() {
       <Pesan judul="Data Avela belum bisa dimuat" aksi="Coba lagi" onAksi={muat}>
         {galat}
       </Pesan>
+      <CatatanCache data={data} sumber="Avela" />
 
       {!data && !galat ? (
         <Kerangka baris={4} />

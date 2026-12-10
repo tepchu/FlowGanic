@@ -66,6 +66,7 @@ Kode status yang dipakai: 200, 201, 302 (pengalihan gateway), 400, 401, 403, 404
 
 - Kunci mitra disimpan di `mobile/.env` (`EXPO_PUBLIC_VERIQU_KEY`, `EXPO_PUBLIC_AVELA_KEY`), tidak masuk git. Kunci ini ikut masuk ke bundel aplikasi saat build, **bukan** disimpan di STB, karena HP yang memanggil Veriqu/Avela langsung.
 - **Avela untuk Bandung:** per 10 Desember 2026 area Bandung sudah berisi data PM2.5 (perkiraan model CAMS via Open-Meteo, mis. 30 µg/m³, status "fresh"). Bila suatu area belum punya data, aplikasi menampilkan "Avela belum punya data untuk area ini" dan tidak memalsukan angka. (Pernyataan lama "datanya dari Palangka Raya/Pekanbaru" **sudah usang**.)
+- **Cache data mitra (di HP, bukan di STB):** `src/api/cache.js`, strategi *network-first*. Setiap GET ke Veriqu/Avela selalu mencoba data terbaru; respons yang berhasil disimpan di AsyncStorage (kunci = URL, tanpa API key) beserta waktunya. Bila mitra tidak terjangkau (jaringan putus, timeout, 5xx/Cloudflare), aplikasi menampilkan salinan terakhir dengan catatan "Menampilkan data tersimpan … · Veriqu/Avela sedang tidak bisa dijangkau". Galat 4xx tidak ditutupi cache, dan salinan lebih dari 24 jam tidak dipakai. Dipakai di Jelajah kafe, detail kafe, kartu udara Beranda, dan layar Udara. STB sendiri tidak pernah memanggil mitra, sehingga mitra mati tidak menjatuhkan alur inti.
 - Semua panggilan keluar lewat satu fungsi `minta()` di `ApiService.js` (batas waktu 10 detik, pesan galat seragam).
 
 ## 5. Empat peran pengguna (BARU)
@@ -103,7 +104,7 @@ Total layar: Masuk, Beranda, Aktivitas, Ajukan, Jelajah, Profil, Tugas, Wilayah 
 | Uji | Hasil | Di mana |
 | --- | --- | --- |
 | `python3 -m unittest` (core-service) | **23 tes lulus** (kunci mitra, `GET /permintaan`, login Argon2id, refresh, hak akses per peran) | Lokal (image Docker yang sama dengan STB) |
-| `npm test` (Jest, mobile) | **25 unit test lulus**; `fetch` dipalsukan | Lokal |
+| `npm test` (Jest, mobile) | **32 unit test lulus**; `fetch` dipalsukan | Lokal |
 | `npm run test:integrasi` (Jest, mobile) | **8 tes lulus** terhadap layanan asli | **STB, Veriqu, Avela** |
 | `GET /permintaan?pengolah_id=bsf-lebak` | 200 | **STB** |
 | `GET /permintaan` tanpa saringan | 400 | **STB** |
@@ -117,9 +118,10 @@ Total layar: Masuk, Beranda, Aktivitas, Ajukan, Jelajah, Profil, Tugas, Wilayah 
 
 **"Satu unit test Jest Anda menguji apa?"** Contoh: `tests/ApiService.test.js` › *"401 memicu satu kali refresh lalu request diulang dengan token baru"*. `fetch` dipalsukan: panggilan pertama dijawab 401, lalu fungsi refresh dipanggil, lalu tes memastikan request diulang tepat satu kali dengan header `Authorization: Bearer <token baru>`. Tes lain memastikan kunci Veriqu hanya dikirim ke Veriqu, kunci Avela hanya ke Avela, dan token sesi FlowGanic tidak pernah bocor ke mitra.
 
-| Berkas | Isi (25 unit test) |
+| Berkas | Isi (32 unit test) |
 | --- | --- |
 | `tests/ApiService.test.js` | Header per layanan, body JSON pengajuan, saringan kosong dibuang, galat 403/429, galat 5xx dan Cloudflare menjadi "Server sedang tidak bisa dijangkau", jaringan putus, timeout 10 detik, refresh sesi dan batasnya |
+| `tests/cache.test.js` | Data terbaru diambil dulu, mitra mati memakai salinan beserta waktunya, galat 4xx tidak disembunyikan, salinan lebih dari 24 jam dibuang |
 | `tests/format.test.js` | Berat `1.500 kg`, tanggal lokal (bukan UTC), Hari ini/Besok/Kemarin |
 | `tests/udara.test.js` | Kategori PM2.5 ISPU, area tanpa data tidak dipalsukan |
 

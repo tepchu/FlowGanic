@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { Baris, Ikon, Kartu, Kerangka, Layar, Pesan, Tombol } from "../ui/komponen";
+import { Baris, CatatanCache, Ikon, Kartu, Kerangka, Layar, Pesan, Tombol } from "../ui/komponen";
 import { JARAK, SUDUT, TEKS, WARNA } from "../ui/tema";
 import { ApiVeriqu } from "../api/ApiService";
 import { useSesi } from "../konteks/SesiContext";
@@ -60,6 +60,7 @@ export default function LayarKafe({ route, navigation }) {
         <Text style={styles.area}>Kec. {kafe.area}</Text>
       </View>
 
+      <CatatanCache data={kafe} sumber="Veriqu" />
       <Kartu>
         <Baris ikon="location-outline" kiri="Alamat" kanan={kafe.address || "Tidak tercatat"} />
         <Baris ikon="time-outline" kiri="Jam buka" kanan={kafe.opening_hours || "Tidak tercatat"} />

@@ -14,6 +14,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BAYANGAN, JARAK, JENIS, STATUS, SUDUT, TEKS, WARNA } from "./tema";
 import { perLebar, useResponsif } from "./responsif";
+import { waktuLalu } from "./format";
 
 export const Ikon = Ionicons;
 
@@ -395,6 +396,16 @@ export function LencanaJenis({ jenis }) {
 
 // Pesan dengan nada dan, bila perlu, satu tindakan pemulihan (heuristik #9).
 // Pesan galat hanya tampil bila ada isinya; judul saja tidak cukup.
+// Ditampilkan bila data mitra berasal dari cache karena mitra tidak terjangkau.
+export function CatatanCache({ data, sumber }) {
+  if (!data?.dariCache) return null;
+  return (
+    <Pesan nada="info" judul={`Menampilkan data tersimpan ${waktuLalu(data.dariCache.disimpanPada)}`}>
+      {`${sumber} sedang tidak bisa dijangkau. Data akan diperbarui otomatis saat layanan kembali.`}
+    </Pesan>
+  );
+}
+
 export function Pesan({ nada = "galat", judul, children, aksi, onAksi }) {
   if (!children && (nada === "galat" || !judul)) return null;
   const gaya = {

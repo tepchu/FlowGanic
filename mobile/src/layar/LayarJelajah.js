@@ -14,6 +14,7 @@ import {
   Pilihan,
   Segmen,
   Tombol,
+  CatatanCache,
 } from "../ui/komponen";
 import { JARAK, JENIS, TEKS, WARNA } from "../ui/tema";
 import { kg } from "../ui/format";
@@ -114,6 +115,7 @@ function DaftarKafe({ navigation }) {
   const [halaman, setHalaman] = useState(1);
   const [totalHalaman, setTotalHalaman] = useState(1);
   const [totalItem, setTotalItem] = useState(0);
+  const [cacheKafe, setCacheKafe] = useState(null);
   const [galat, setGalat] = useState("");
   const [memuatLagi, setMemuatLagi] = useState(false);
 
@@ -125,6 +127,7 @@ function DaftarKafe({ navigation }) {
       try {
         const d = await ApiVeriqu.daftarKafe({ kecamatan, cari: kueri, halaman: hal });
         setDaftar((lama) => (hal === 1 ? d.items : [...(lama ?? []), ...d.items]));
+        if (hal === 1) setCacheKafe(d.dariCache ? d : null);
         setHalaman(d.page);
         setTotalHalaman(d.totalPages);
         setTotalItem(d.totalItems);
@@ -165,6 +168,7 @@ function DaftarKafe({ navigation }) {
       <Pesan judul="Direktori kafe Veriqu belum termuat" aksi="Coba lagi" onAksi={() => muat(1)}>
         {galat}
       </Pesan>
+      <CatatanCache data={cacheKafe} sumber="Veriqu" />
 
       {daftar === null && !galat ? (
         <Kerangka baris={4} />
