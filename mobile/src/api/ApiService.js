@@ -25,7 +25,12 @@ export function aturPembaruanSesi(fungsi) {
   saatPerbaruiSesi = fungsi;
 }
 
+// Kode 5xx, termasuk halaman galat Cloudflare (502, 503, 504, 520–530) saat
+// tunnel atau server di belakangnya mati, tidak berguna bagi pengguna.
+export const PESAN_SERVER_MATI = "Server sedang tidak bisa dijangkau. Silakan coba lagi nanti.";
+
 function pesanUntuk(kode, badan) {
+  if (kode >= 500) return PESAN_SERVER_MATI;
   if (badan && badan.galat) return badan.galat;
   if (badan && typeof badan.detail === "string") return badan.detail;
   if (badan && kode < 500 && typeof badan.message === "string") return badan.message;

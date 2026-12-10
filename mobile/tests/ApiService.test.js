@@ -96,6 +96,18 @@ describe("ApiService: galat", () => {
     await expect(ApiFlowGanic.ambilWilayah()).rejects.toMatchObject({ kode: 429, message: "Terlalu sering memanggil, coba lagi sebentar lagi." });
   });
 
+  test.each([502, 503, 504, 521, 530])("halaman galat Cloudflare %i menjadi pesan server tidak terjangkau", async (kode) => {
+    const { ApiFlowGanic } = muat();
+    fetch.mockReturnValueOnce(Promise.resolve({ ok: false, status: kode, text: () => Promise.resolve("<!DOCTYPE html><title>Cloudflare Tunnel error</title>") }));
+    await expect(ApiFlowGanic.ambilWilayah()).rejects.toMatchObject({ kode, message: "Server sedang tidak bisa dijangkau. Silakan coba lagi nanti." });
+  });
+
+  test("galat 5xx berformat JSON pun tidak membocorkan detail server", async () => {
+    const { ApiVeriqu } = muat();
+    fetch.mockReturnValueOnce(respons(500, { message: "Traceback ..." }));
+    await expect(ApiVeriqu.ambilKafe("a")).rejects.toMatchObject({ kode: 500, message: "Server sedang tidak bisa dijangkau. Silakan coba lagi nanti." });
+  });
+
   test("jaringan putus menjadi galat koneksi, bukan crash", async () => {
     const { ApiAvela } = muat();
     fetch.mockRejectedValueOnce(new TypeError("Network request failed"));

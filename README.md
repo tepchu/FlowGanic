@@ -301,7 +301,7 @@ Per 20 November 2026:
 | Pemeriksaan | Hasil |
 | --- | --- |
 | `python3 -m unittest` | 23 tes lulus (termasuk login, refresh, dan hak akses per peran) |
-| `cd mobile && npm test` | 19 unit test Jest lulus: header autentikasi, saringan, galat, timeout, refresh sesi, format, data udara |
+| `cd mobile && npm test` | 25 unit test Jest lulus: header autentikasi, saringan, galat (termasuk halaman galat Cloudflare), timeout, refresh sesi, format, data udara |
 | `cd mobile && npm run test:integrasi` | 8 tes integrasi lulus terhadap STB, Veriqu, dan Avela yang berjalan (butuh `mobile/.env`) |
 | `docker compose config` | Valid |
 | Batas CPU/memori di STB | `500000000`/`268435456` dan `250000000`/`67108864` |

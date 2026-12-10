@@ -103,7 +103,7 @@ Total layar: Masuk, Beranda, Aktivitas, Ajukan, Jelajah, Profil, Tugas, Wilayah 
 | Uji | Hasil | Di mana |
 | --- | --- | --- |
 | `python3 -m unittest` (core-service) | **23 tes lulus** (kunci mitra, `GET /permintaan`, login Argon2id, refresh, hak akses per peran) | Lokal (image Docker yang sama dengan STB) |
-| `npm test` (Jest, mobile) | **19 unit test lulus**; `fetch` dipalsukan | Lokal |
+| `npm test` (Jest, mobile) | **25 unit test lulus**; `fetch` dipalsukan | Lokal |
 | `npm run test:integrasi` (Jest, mobile) | **8 tes lulus** terhadap layanan asli | **STB, Veriqu, Avela** |
 | `GET /permintaan?pengolah_id=bsf-lebak` | 200 | **STB** |
 | `GET /permintaan` tanpa saringan | 400 | **STB** |
@@ -117,9 +117,9 @@ Total layar: Masuk, Beranda, Aktivitas, Ajukan, Jelajah, Profil, Tugas, Wilayah 
 
 **"Satu unit test Jest Anda menguji apa?"** Contoh: `tests/ApiService.test.js` › *"401 memicu satu kali refresh lalu request diulang dengan token baru"*. `fetch` dipalsukan: panggilan pertama dijawab 401, lalu fungsi refresh dipanggil, lalu tes memastikan request diulang tepat satu kali dengan header `Authorization: Bearer <token baru>`. Tes lain memastikan kunci Veriqu hanya dikirim ke Veriqu, kunci Avela hanya ke Avela, dan token sesi FlowGanic tidak pernah bocor ke mitra.
 
-| Berkas | Isi (19 unit test) |
+| Berkas | Isi (25 unit test) |
 | --- | --- |
-| `tests/ApiService.test.js` | Header per layanan, body JSON pengajuan, saringan kosong dibuang, galat 403/429, jaringan putus, timeout 10 detik, refresh sesi dan batasnya |
+| `tests/ApiService.test.js` | Header per layanan, body JSON pengajuan, saringan kosong dibuang, galat 403/429, galat 5xx dan Cloudflare menjadi "Server sedang tidak bisa dijangkau", jaringan putus, timeout 10 detik, refresh sesi dan batasnya |
 | `tests/format.test.js` | Berat `1.500 kg`, tanggal lokal (bukan UTC), Hari ini/Besok/Kemarin |
 | `tests/udara.test.js` | Kategori PM2.5 ISPU, area tanpa data tidak dipalsukan |
 
