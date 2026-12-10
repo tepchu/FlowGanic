@@ -10,8 +10,11 @@ export const KONFIG = {
 // warga, sesuai batasan privasi pada Tugas 1.
 export const PENGHASIL_REF = "rt03-rumah-12";
 
-// Daftar surel demo hanya untuk mempercepat pengisian. Kata sandi dan profil
-// yang dipercaya berasal dari server, bukan dari berkas ini.
+// Kredensial demo sengaja dipublikasikan agar presentasi satu ketuk. Jangan
+// gunakan akun-akun ini untuk data nyata; server tetap memeriksa hash Argon2id.
+export const SANDI_DEMO = "flowganic24";
+
+// Profil yang dipercaya tetap berasal dari server, bukan dari berkas ini.
 export const PERAN = {
   warga: { label: "Warga", ikon: "home-outline" },
   kafe: { label: "Pengelola kafe", ikon: "cafe-outline" },

@@ -11,6 +11,7 @@ export class GalatApi extends Error {
 
 let tokenSesi = "";
 let saatSesiHabis = null;
+let saatPerbaruiSesi = null;
 
 export function aturTokenSesi(token) {
   tokenSesi = token ?? "";
@@ -18,6 +19,10 @@ export function aturTokenSesi(token) {
 
 export function aturPenangananSesiHabis(fungsi) {
   saatSesiHabis = fungsi;
+}
+
+export function aturPembaruanSesi(fungsi) {
+  saatPerbaruiSesi = fungsi;
 }
 
 function pesanUntuk(kode, badan) {
@@ -31,7 +36,7 @@ function pesanUntuk(kode, badan) {
 }
 
 // Satu pintu untuk semua panggilan HTTP: timeout, header kunci, dan galat seragam.
-async function minta(url, opsi = {}, kunci = null) {
+async function minta(url, opsi = {}, kunci = null, bolehRefresh = true) {
   const pembatal = new AbortController();
   const waktu = setTimeout(() => pembatal.abort(), KONFIG.tungguMs);
   try {
@@ -54,7 +59,13 @@ async function minta(url, opsi = {}, kunci = null) {
       badan = null;
     }
     if (!respons.ok) {
-      if (respons.status === 401 && kunci === null && tokenSesi) saatSesiHabis?.();
+      if (respons.status === 401 && kunci === null && tokenSesi) {
+        if (bolehRefresh && saatPerbaruiSesi) {
+          await saatPerbaruiSesi();
+          return minta(url, opsi, kunci, false);
+        }
+        saatSesiHabis?.();
+      }
       throw new GalatApi(pesanUntuk(respons.status, badan), respons.status);
     }
     return badan;
@@ -87,8 +98,13 @@ export const ApiFlowGanic = {
   masuk: (surel, sandi) => minta(url("/auth/login"), {
     method: "POST", body: JSON.stringify({ surel, sandi }),
   }, ""),
+  perbarui: (refreshToken) => minta(url("/auth/refresh"), {
+    method: "POST", body: JSON.stringify({ refreshToken }),
+  }, ""),
   saya: () => minta(url("/auth/me")),
-  keluar: () => minta(url("/auth/logout"), { method: "POST" }),
+  keluar: (refreshToken) => minta(url("/auth/logout"), {
+    method: "POST", body: JSON.stringify({ refreshToken }),
+  }, ""),
 
   // Konteks Identitas dan Wilayah
   ambilWilayah: () => minta(url("/wilayah")),

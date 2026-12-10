@@ -6,6 +6,7 @@ import re
 import secrets
 import sqlite3
 import sys
+import threading
 import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
@@ -13,21 +14,29 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
+import jwt
+from argon2 import PasswordHasher, exceptions as argon2_errors
+
 
 DB_PATH = os.environ.get("DB_PATH", "/tmp/flowganic.db")
 API_KEY = os.environ.get("API_KEY", "")
-TANPA_KUNCI = {"/api", "/api/health", "/api/auth/login"}
+JWT_SIGNING_KEY = os.environ.get("JWT_SIGNING_KEY", "")
+TANPA_KUNCI = {"/api", "/api/health", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout"}
 # Kunci mitra hanya boleh membaca data agregat dan rujukan; akun, alamat, dan
 # riwayat permintaan warga tidak pernah dibuka ke kelompok lain.
 JALUR_MITRA = {"/api/wilayah", "/api/pengolah", "/api/rekap"}
 ZONA = ZoneInfo("Asia/Jakarta")
-MASA_SESI = timedelta(days=1)
-# Kata sandi hanya ada di environment STB, tidak lagi di bundel Expo.
+MASA_ACCESS = timedelta(minutes=15)
+MASA_REFRESH = timedelta(days=7)
+PENGHASH_SANDI = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
+BATAS_VERIFIKASI = threading.BoundedSemaphore(2)
+# Keempat hash Argon2id ini dibuat dengan salt berbeda. Sandi demo yang sama
+# sengaja terbuka di UI Expo; jangan gunakan akun ini untuk data produksi.
 AKUN = {
-    "demo@flowganic.id": ("warga", "Warga RT 03", "rt03-rumah-12", "AUTH_WARGA_PASSWORD"),
-    "kafe@flowganic.id": ("kafe", "Bright Cafe", "kafe-h0nxxybi5ctgyml", "AUTH_KAFE_PASSWORD"),
-    "petugas@flowganic.id": ("petugas", "Petugas BSF Lebak", "bsf-lebak", "AUTH_PETUGAS_PASSWORD"),
-    "koordinator@flowganic.id": ("koordinator", "Koordinator RW 05", "rw05-lebak-siliwangi", "AUTH_KOORDINATOR_PASSWORD"),
+    "demo@flowganic.id": ("warga", "Warga RT 03", "rt03-rumah-12", "$argon2id$v=19$m=19456,t=2,p=1$4gykF37PNqQmLcInbMyxTQ$PAEV09P1ccre1kHKjFjxoDoAdwXRGzx/80pwboEXClQ"),
+    "kafe@flowganic.id": ("kafe", "Bright Cafe", "kafe-h0nxxybi5ctgyml", "$argon2id$v=19$m=19456,t=2,p=1$QBl4d49adNBepXpEU1g5sg$Dx8GXI5F3/At12KD737qdlnRtlMvb7b/bo38AXBtJhs"),
+    "petugas@flowganic.id": ("petugas", "Petugas BSF Lebak", "bsf-lebak", "$argon2id$v=19$m=19456,t=2,p=1$LTP2Ty/Z2/7hZTeepGrnjg$CQBxt4zPX9l6AdrOuwPEE9RC8uGX0InLZf06/clxsmU"),
+    "koordinator@flowganic.id": ("koordinator", "Koordinator RW 05", "rw05-lebak-siliwangi", "$argon2id$v=19$m=19456,t=2,p=1$uvqzxee2SvyP3weMPxYABA$OLIRPZxk8Bibpv8QLS/ESXx1jRerlx2IV2Pg6tuq9mM"),
 }
 
 JENIS_SAMPAH = ("ORGANIK", "ANORGANIK", "RESIDU")
@@ -87,13 +96,13 @@ def siapkan_data():
             "kelompok TEXT PRIMARY KEY, hash TEXT UNIQUE, aktif INTEGER,"
             " dibuat_pada TEXT, dicabut_pada TEXT, terakhir_dipakai TEXT)"
         )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS sesi ("
-            "token_hash TEXT PRIMARY KEY, surel TEXT NOT NULL, kedaluwarsa TEXT NOT NULL)"
-        )
+        db.execute("CREATE TABLE IF NOT EXISTS akun (surel TEXT PRIMARY KEY, peran TEXT NOT NULL, nama TEXT NOT NULL, identitas TEXT NOT NULL, sandi_hash TEXT NOT NULL, aktif INTEGER NOT NULL DEFAULT 1)")
+        db.execute("CREATE TABLE IF NOT EXISTS sesi_refresh (id TEXT PRIMARY KEY, surel TEXT NOT NULL, refresh_hash TEXT UNIQUE NOT NULL, sebelumnya_hash TEXT UNIQUE, kedaluwarsa TEXT NOT NULL, dicabut_pada TEXT, FOREIGN KEY (surel) REFERENCES akun(surel))")
         db.executemany("INSERT OR IGNORE INTO wilayah VALUES (?, ?, ?, ?)", WILAYAH)
         db.executemany("INSERT OR IGNORE INTO pengolah VALUES (?, ?, ?)", PENGOLAH)
         db.executemany("INSERT OR IGNORE INTO layanan VALUES (?, ?, ?)", LAYANAN)
+        db.executemany("INSERT OR IGNORE INTO akun (surel, peran, nama, identitas, sandi_hash) VALUES (?, ?, ?, ?, ?)",
+                       [(surel, *data) for surel, data in AKUN.items()])
 
 
 def sekarang():
@@ -101,7 +110,11 @@ def sekarang():
 
 
 def profil(surel):
-    peran, nama, identitas, _ = AKUN[surel]
+    with koneksi() as db:
+        akun = db.execute("SELECT peran, nama, identitas FROM akun WHERE surel = ? AND aktif = 1", (surel,)).fetchone()
+    if not akun:
+        return None
+    peran, nama, identitas = akun["peran"], akun["nama"], akun["identitas"]
     hasil = {"surel": surel, "peran": peran, "nama": nama}
     hasil[{"warga": "penghasilRef", "kafe": "penghasilRef",
            "petugas": "pengolahId", "koordinator": "wilayahId"}[peran]] = identitas
@@ -110,47 +123,113 @@ def profil(surel):
     return hasil
 
 
+def kunci_jwt():
+    try:
+        kunci = bytes.fromhex(JWT_SIGNING_KEY)
+    except ValueError as exc:
+        raise RuntimeError("JWT_SIGNING_KEY harus berupa 64 digit heksadesimal") from exc
+    if len(kunci) != 32:
+        raise RuntimeError("JWT_SIGNING_KEY harus berupa 64 digit heksadesimal")
+    return kunci
+
+
+def token_access(sid, surel):
+    kini = datetime.now(timezone.utc)
+    akhir = kini + MASA_ACCESS
+    isi = {"iss": "flowganic", "aud": "flowganic-mobile", "sub": surel,
+           "sid": sid, "jti": uuid.uuid4().hex, "iat": kini, "nbf": kini, "exp": akhir}
+    return jwt.encode(isi, kunci_jwt(), algorithm="HS256"), akhir.isoformat(timespec="seconds")
+
+
+def pasangan_token(sid, surel, refresh, akhir_refresh):
+    access, akhir_access = token_access(sid, surel)
+    return {"accessToken": access, "refreshToken": refresh,
+            "accessExpiresAt": akhir_access, "refreshExpiresAt": akhir_refresh,
+            "pengguna": profil(surel)}
+
+
+def sandi_cocok(sandi_hash, sandi):
+    try:
+        return PENGHASH_SANDI.verify(sandi_hash, sandi)
+    except (argon2_errors.VerificationError, ValueError):
+        return False
+
+
 def buat_sesi(surel, sandi):
     if not isinstance(surel, str) or not isinstance(sandi, str):
         raise ValueError("Surel dan kata sandi wajib diisi")
     surel = surel.strip().lower()
-    akun = AKUN.get(surel)
-    # Pesan tidak membocorkan akun mana yang ada. Tanpa konfigurasi server,
-    # login dinonaktifkan agar kata sandi bawaan tidak diam-diam aktif.
-    if not akun:
-        hmac.compare_digest(sandi, "akun-tidak-ada")
-        raise PermissionError("Surel atau kata sandi salah")
-    benar = os.environ.get(akun[3], "")
-    if not benar:
-        raise RuntimeError("Akun demo belum dikonfigurasi di server")
-    if len(benar) < 12:
-        raise RuntimeError("Kata sandi akun di server harus minimal 12 karakter")
-    if not hmac.compare_digest(sandi, benar):
-        raise PermissionError("Surel atau kata sandi salah")
-    token = secrets.token_urlsafe(32)
-    akhir = (datetime.now(timezone.utc) + MASA_SESI).isoformat(timespec="seconds")
+    kunci_jwt()  # salah konfigurasi harus gagal sebelum menerbitkan sesi
     with koneksi() as db:
-        db.execute("DELETE FROM sesi WHERE kedaluwarsa <= ?", (datetime.now(timezone.utc).isoformat(timespec="seconds"),))
-        db.execute("INSERT INTO sesi VALUES (?, ?, ?)", (hash_kunci(token), surel, akhir))
-    return {"token": token, "kedaluwarsa": akhir, "pengguna": profil(surel)}
+        akun = db.execute("SELECT sandi_hash FROM akun WHERE surel = ? AND aktif = 1", (surel,)).fetchone()
+    # Hash dummy menjaga jalur verifikasi surel yang tidak ada tetap mahal.
+    sandi_hash = akun["sandi_hash"] if akun else AKUN["demo@flowganic.id"][3]
+    if not BATAS_VERIFIKASI.acquire(blocking=False):
+        raise BlockingIOError("Terlalu banyak percobaan masuk. Coba lagi sebentar.")
+    try:
+        cocok = sandi_cocok(sandi_hash, sandi)
+    finally:
+        BATAS_VERIFIKASI.release()
+    if not cocok or not akun:
+        raise PermissionError("Surel atau kata sandi salah")
+    sid = uuid.uuid4().hex
+    refresh = secrets.token_urlsafe(48)
+    akhir = (datetime.now(timezone.utc) + MASA_REFRESH).isoformat(timespec="seconds")
+    with koneksi() as db:
+        db.execute("DELETE FROM sesi_refresh WHERE kedaluwarsa <= ?", (datetime.now(timezone.utc).isoformat(timespec="seconds"),))
+        db.execute("INSERT INTO sesi_refresh (id, surel, refresh_hash, kedaluwarsa) VALUES (?, ?, ?, ?)",
+                   (sid, surel, hash_kunci(refresh), akhir))
+    return pasangan_token(sid, surel, refresh, akhir)
 
 
 def pengguna_dari_token(token):
     if not token:
         return None
+    try:
+        isi = jwt.decode(token, kunci_jwt(), algorithms=["HS256"],
+                         audience="flowganic-mobile", issuer="flowganic",
+                         options={"require": ["iss", "aud", "sub", "sid", "jti", "iat", "nbf", "exp"]})
+    except (jwt.PyJWTError, RuntimeError):
+        return None
     with koneksi() as db:
-        baris = db.execute("SELECT surel, kedaluwarsa FROM sesi WHERE token_hash = ?", (hash_kunci(token),)).fetchone()
-        if not baris:
-            return None
-        if datetime.fromisoformat(baris["kedaluwarsa"]) <= datetime.now(timezone.utc):
-            db.execute("DELETE FROM sesi WHERE token_hash = ?", (hash_kunci(token),))
-            return None
+        baris = db.execute("SELECT surel, kedaluwarsa FROM sesi_refresh WHERE id = ? AND dicabut_pada IS NULL", (isi["sid"],)).fetchone()
+    if not baris or baris["surel"] != isi["sub"] or datetime.fromisoformat(baris["kedaluwarsa"]) <= datetime.now(timezone.utc):
+        return None
     return profil(baris["surel"])
 
 
-def cabut_sesi(token):
+def perbarui_sesi(refresh):
+    if not isinstance(refresh, str) or not refresh:
+        raise PermissionError("Sesi tidak berlaku. Silakan masuk kembali.")
+    lama_hash = hash_kunci(refresh)
+    baru = secrets.token_urlsafe(48)
     with koneksi() as db:
-        db.execute("DELETE FROM sesi WHERE token_hash = ?", (hash_kunci(token),))
+        db.execute("BEGIN IMMEDIATE")
+        baris = db.execute("SELECT * FROM sesi_refresh WHERE refresh_hash = ?", (lama_hash,)).fetchone()
+        if not baris:
+            # Pemakaian ulang token yang baru saja diputar mencabut seluruh sesi.
+            db.execute("UPDATE sesi_refresh SET dicabut_pada = ? WHERE sebelumnya_hash = ? AND dicabut_pada IS NULL",
+                       (sekarang(), lama_hash))
+        elif baris["dicabut_pada"] or datetime.fromisoformat(baris["kedaluwarsa"]) <= datetime.now(timezone.utc):
+            raise PermissionError("Sesi tidak berlaku. Silakan masuk kembali.")
+        else:
+            db.execute("UPDATE sesi_refresh SET refresh_hash = ?, sebelumnya_hash = ? WHERE id = ?",
+                       (hash_kunci(baru), lama_hash, baris["id"]))
+    if not baris:
+        raise PermissionError("Sesi tidak berlaku. Silakan masuk kembali.")
+    if not profil(baris["surel"]):
+        raise PermissionError("Sesi tidak berlaku. Silakan masuk kembali.")
+    return pasangan_token(baris["id"], baris["surel"], baru, baris["kedaluwarsa"])
+
+
+def cabut_sesi(refresh):
+    if not isinstance(refresh, str) or not refresh:
+        raise PermissionError("Sesi tidak berlaku. Silakan masuk kembali.")
+    with koneksi() as db:
+        hasil = db.execute("UPDATE sesi_refresh SET dicabut_pada = ? WHERE refresh_hash = ? AND dicabut_pada IS NULL",
+                           (sekarang(), hash_kunci(refresh)))
+    if hasil.rowcount == 0:
+        raise PermissionError("Sesi tidak berlaku. Silakan masuk kembali.")
 
 
 # --- Konteks Identitas dan Wilayah -------------------------------------------
@@ -419,6 +498,7 @@ INDEKS = {
     "endpoint": [
         "GET /api/health",
         "POST /api/auth/login",
+        "POST /api/auth/refresh",
         "GET /api/auth/me",
         "POST /api/auth/logout",
         "GET /api/wilayah",
@@ -506,18 +586,16 @@ class Api(BaseHTTPRequestHandler):
         """Autentikasi lalu otorisasi. Mengirim 401/403 sendiri dan mengembalikan
         False bila request harus berhenti di sini."""
         self.aktor = None
-        self.token_sesi = None
         if path in TANPA_KUNCI:
             return True
         otorisasi = self.headers.get("Authorization", "")
         if otorisasi.startswith("Bearer "):
-            self.token_sesi = otorisasi[7:]
-            self.aktor = pengguna_dari_token(self.token_sesi)
+            self.aktor = pengguna_dari_token(otorisasi[7:])
             if self.aktor:
                 return True
             self.kirim(401, {"galat": "Sesi tidak berlaku. Silakan masuk kembali."})
             return False
-        if path in {"/api/auth/me", "/api/auth/logout"}:
+        if path == "/api/auth/me":
             self.kirim(401, {"galat": "Sesi tidak berlaku. Silakan masuk kembali."})
             return False
         kunci = self.headers.get("X-API-Key", "")
@@ -547,6 +625,7 @@ class Api(BaseHTTPRequestHandler):
         self.send_response(kode)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
         self.lintas_asal()
         self.end_headers()
         self.wfile.write(data)
@@ -629,15 +708,25 @@ class Api(BaseHTTPRequestHandler):
             try:
                 isi = self.badan()
                 return self.kirim(200, buat_sesi(isi.get("surel"), isi.get("sandi")))
+            except BlockingIOError as exc:
+                return self.kirim(429, {"galat": str(exc)})
             except RuntimeError as exc:
                 return self.kirim(503, {"galat": str(exc)})
             except PermissionError as exc:
                 return self.kirim(401, {"galat": str(exc)})
             except (ValueError, TypeError, UnicodeError) as exc:
                 return self.kirim(400, {"galat": str(exc)})
-        if url.path == "/api/auth/logout":
-            cabut_sesi(self.token_sesi)
-            return self.kirim(200, {"pesan": "Sesi diakhiri"})
+        if url.path in ("/api/auth/refresh", "/api/auth/logout"):
+            try:
+                isi = self.badan()
+                if url.path == "/api/auth/refresh":
+                    return self.kirim(200, perbarui_sesi(isi.get("refreshToken")))
+                cabut_sesi(isi.get("refreshToken"))
+                return self.kirim(200, {"pesan": "Sesi diakhiri"})
+            except PermissionError as exc:
+                return self.kirim(401, {"galat": str(exc)})
+            except (ValueError, TypeError, UnicodeError) as exc:
+                return self.kirim(400, {"galat": str(exc)})
         if url.path != "/api/permintaan":
             return self.kirim(404, TIDAK_DITEMUKAN)
         if self.aktor and self.aktor["peran"] not in ("warga", "kafe"):

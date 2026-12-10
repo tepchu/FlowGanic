@@ -1,4 +1,5 @@
 import os
+import json
 import tempfile
 import unittest
 from datetime import date, timedelta
@@ -15,14 +16,14 @@ class FlowganicTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         app.DB_PATH = os.path.join(self.temp.name, "test.db")
+        app.JWT_SIGNING_KEY = "a" * 64
         os.environ["ALLOW_UNAUTHENTICATED_DEV"] = "1"
         app.siapkan_data()
 
     def tearDown(self):
         app.API_KEY = ""
+        app.JWT_SIGNING_KEY = ""
         os.environ.pop("ALLOW_UNAUTHENTICATED_DEV", None)
-        for nama in ("AUTH_WARGA_PASSWORD", "AUTH_KAFE_PASSWORD", "AUTH_PETUGAS_PASSWORD", "AUTH_KOORDINATOR_PASSWORD"):
-            os.environ.pop(nama, None)
         self.temp.cleanup()
 
     def handler(self):
@@ -32,17 +33,16 @@ class FlowganicTest(unittest.TestCase):
         handler.headers = {}
         return handler
 
-    def login(self, handler, surel, sandi="sandi-rahasia-panjang"):
-        isi = (f'{{"surel":"{surel}","sandi":"{sandi}"}}').encode()
-        handler.path = "/api/auth/login"
+    def login(self, handler, surel, sandi="flowganic24"):
+        return self.auth_post(handler, "/api/auth/login", {"surel": surel, "sandi": sandi})
+
+    def auth_post(self, handler, path, data):
+        isi = json.dumps(data).encode()
+        handler.path = path
         handler.headers = {"Content-Length": str(len(isi))}
         handler.rfile = BytesIO(isi)
         handler.do_POST()
         return self.hasil.pop()
-
-    def siapkan_sandi(self):
-        for nama in ("AUTH_WARGA_PASSWORD", "AUTH_KAFE_PASSWORD", "AUTH_PETUGAS_PASSWORD", "AUTH_KOORDINATOR_PASSWORD"):
-            os.environ[nama] = "sandi-rahasia-panjang"
 
     def ajukan(self, ref="rt03-rumah-12", wilayah="rw05-lebak-siliwangi",
                jenis="ORGANIK", kg=20, jadwal=None):
@@ -335,47 +335,79 @@ class FlowganicTest(unittest.TestCase):
     def test_sesi_login_pemulihan_logout_dan_kedaluwarsa(self):
         app.API_KEY = "kunci-pemilik"
         handler = self.handler()
+        app.JWT_SIGNING_KEY = ""
         self.assertEqual(self.login(handler, "demo@flowganic.id")[0], 503)
-        self.siapkan_sandi()
+        app.JWT_SIGNING_KEY = "a" * 64
         self.assertEqual(self.login(handler, "demo@flowganic.id", "salah")[0], 401)
         kode, isi = self.login(handler, "demo@flowganic.id")
         self.assertEqual(kode, 200)
         self.assertEqual(isi["pengguna"]["peran"], "warga")
         self.assertNotIn("sandi", isi["pengguna"])
-        token = isi["token"]
+        access, refresh = isi["accessToken"], isi["refreshToken"]
+        self.assertEqual(len(access.split(".")), 3)
         with app.koneksi() as db:
-            tersimpan = db.execute("SELECT token_hash FROM sesi").fetchone()[0]
-        self.assertNotEqual(tersimpan, token)
+            akun = db.execute("SELECT sandi_hash FROM akun WHERE surel = 'demo@flowganic.id'").fetchone()[0]
+            tersimpan = db.execute("SELECT refresh_hash FROM sesi_refresh").fetchone()[0]
+        self.assertTrue(akun.startswith("$argon2id$"))
+        self.assertNotEqual(tersimpan, refresh)
 
         handler.path = "/api/auth/me"
-        handler.headers = {"Authorization": f"Bearer {token}"}
+        handler.headers = {"Authorization": f"Bearer {access}"}
         handler.do_GET()
         self.assertEqual(self.hasil.pop()[1]["pengguna"]["surel"], "demo@flowganic.id")
-        handler.path = "/api/auth/logout"
-        handler.do_POST()
-        self.assertEqual(self.hasil.pop()[0], 200)
+        kode, baru = self.auth_post(handler, "/api/auth/refresh", {"refreshToken": refresh})
+        self.assertEqual(kode, 200)
+        self.assertNotEqual(baru["refreshToken"], refresh)
+        self.assertEqual(self.auth_post(handler, "/api/auth/logout", {"refreshToken": baru["refreshToken"]})[0], 200)
         handler.path = "/api/auth/me"
+        handler.headers = {"Authorization": f"Bearer {access}"}
         handler.do_GET()
         self.assertEqual(self.hasil.pop()[0], 401)
 
-        token = self.login(handler, "demo@flowganic.id")[1]["token"]
+        isi = self.login(handler, "demo@flowganic.id")[1]
         with app.koneksi() as db:
-            db.execute("UPDATE sesi SET kedaluwarsa = '2000-01-01T00:00:00+00:00'")
+            db.execute("UPDATE sesi_refresh SET kedaluwarsa = '2000-01-01T00:00:00+00:00'")
         handler.path = "/api/auth/me"
-        handler.headers = {"Authorization": f"Bearer {token}"}
+        handler.headers = {"Authorization": f"Bearer {isi['accessToken']}"}
         handler.do_GET()
         self.assertEqual(self.hasil.pop()[0], 401)
+
+    def test_refresh_diputar_dan_pemakaian_ulang_mencabut_sesi(self):
+        handler = self.handler()
+        awal = self.login(handler, "demo@flowganic.id")[1]
+        baru = self.auth_post(handler, "/api/auth/refresh", {"refreshToken": awal["refreshToken"]})[1]
+        self.assertEqual(self.auth_post(handler, "/api/auth/refresh", {"refreshToken": awal["refreshToken"]})[0], 401)
+        self.assertEqual(self.auth_post(handler, "/api/auth/refresh", {"refreshToken": baru["refreshToken"]})[0], 401)
+        handler.path = "/api/auth/me"
+        handler.headers = {"Authorization": f"Bearer {baru['accessToken']}"}
+        handler.do_GET()
+        self.assertEqual(self.hasil.pop()[0], 401)
+
+    def test_access_jwt_kedaluwarsa_dan_tanda_tangan_salah(self):
+        handler = self.handler()
+        app.MASA_ACCESS = timedelta(seconds=-1)
+        try:
+            isi = self.login(handler, "demo@flowganic.id")[1]
+        finally:
+            app.MASA_ACCESS = timedelta(minutes=15)
+        handler.path = "/api/auth/me"
+        handler.headers = {"Authorization": f"Bearer {isi['accessToken']}"}
+        handler.do_GET()
+        self.assertEqual(self.hasil.pop()[0], 401)
+        handler.headers = {"Authorization": f"Bearer {isi['accessToken'][:-1]}x"}
+        handler.do_GET()
+        self.assertEqual(self.hasil.pop()[0], 401)
+        self.assertEqual(self.auth_post(handler, "/api/auth/refresh", {"refreshToken": isi["refreshToken"]})[0], 200)
 
     def test_sesi_membatasi_peran_dan_kepemilikan(self):
-        self.siapkan_sandi()
         app.API_KEY = "kunci-pemilik"
         rumah = self.ajukan()
         lain = self.ajukan(ref="rumah-lain", jenis="ANORGANIK")
         handler = self.handler()
-        token_warga = self.login(handler, "demo@flowganic.id")[1]["token"]
-        token_kafe = self.login(handler, "kafe@flowganic.id")[1]["token"]
-        token_petugas = self.login(handler, "petugas@flowganic.id")[1]["token"]
-        token_koordinator = self.login(handler, "koordinator@flowganic.id")[1]["token"]
+        token_warga = self.login(handler, "demo@flowganic.id")[1]["accessToken"]
+        token_kafe = self.login(handler, "kafe@flowganic.id")[1]["accessToken"]
+        token_petugas = self.login(handler, "petugas@flowganic.id")[1]["accessToken"]
+        token_koordinator = self.login(handler, "koordinator@flowganic.id")[1]["accessToken"]
 
         def get(path, token):
             handler.path = path

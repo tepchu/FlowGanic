@@ -5,10 +5,7 @@ services:
     environment:
       DB_PATH: /data/flowganic.db
       API_KEY: ${API_KEY:-}
-      AUTH_WARGA_PASSWORD: ${AUTH_WARGA_PASSWORD:-}
-      AUTH_KAFE_PASSWORD: ${AUTH_KAFE_PASSWORD:-}
-      AUTH_PETUGAS_PASSWORD: ${AUTH_PETUGAS_PASSWORD:-}
-      AUTH_KOORDINATOR_PASSWORD: ${AUTH_KOORDINATOR_PASSWORD:-}
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:-}
     volumes:
       - flowganic-data:/data
     mem_limit: 256m

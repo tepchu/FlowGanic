@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ikon, Kartu, Kolom, Layar, Pesan, Tombol } from "../ui/komponen";
 import { JARAK, SUDUT, TEKS, WARNA } from "../ui/tema";
-import { AKUN, PERAN } from "../api/konfigurasi";
+import { AKUN, PERAN, SANDI_DEMO } from "../api/konfigurasi";
 import { useSesi } from "../konteks/SesiContext";
 
 function periksa(surel, sandi) {
@@ -40,10 +40,10 @@ export default function LayarMasuk() {
     }
   }
 
-  // Pilihan demo hanya mengisi surel; kata sandi tidak disimpan di aplikasi.
+  // Akun demo memang publik; satu ketukan mengisi surel dan sandi demo.
   function isiDemo(akun) {
     setSurel(akun.surel);
-    setSandi("");
+    setSandi(SANDI_DEMO);
     setGalat({});
     setPesan("");
   }
@@ -107,7 +107,7 @@ export default function LayarMasuk() {
         />
         <Tombol label="Masuk" onPress={kirim} sibuk={sibuk} />
 
-        <Text style={styles.demoKepala}>Pilih akun demo, lalu masukkan kata sandi dari pengelola layanan.</Text>
+        <Text style={styles.demoKepala}>Akun demo · kata sandi semua {SANDI_DEMO}. Ketuk akun untuk mengisi otomatis.</Text>
         <Kartu style={styles.demo}>
           {AKUN.map((akun, i) => (
             <Pressable

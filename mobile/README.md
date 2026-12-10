@@ -17,7 +17,7 @@ npx expo start
 
 Tekan `w` untuk peramban, `a` untuk emulator Android, atau pindai kode QR dengan Expo Go pada perangkat sungguhan.
 
-Empat surel demo tersedia di layar Masuk. Kata sandinya dikonfigurasi terpisah di STB; pilihan akun hanya mengisi surel. Lihat [panduan sesi dan deployment](../docs/perubahan-login-session.md).
+Empat akun demo tersedia di layar Masuk. Ketuk satu akun untuk mengisi surel dan kata sandi `flowganic24` secara otomatis. Server memverifikasi hash Argon2id di SQLite; access JWT berlaku 15 menit dan refresh session tujuh hari. Lihat [panduan sesi dan deployment](../docs/perubahan-login-session.md).
 
 ## Integrasi mitra
 
@@ -49,7 +49,7 @@ Avela belum mengirim header CORS, sehingga di **versi web** permintaannya diblok
 | --- | --- |
 | `App.js` | Navigasi: stack untuk Masuk dan DetailPermintaan, tab untuk lima layar utama |
 | `src/api/ApiService.js` | Satu-satunya tempat pemanggilan HTTP keluar |
-| `src/api/konfigurasi.js` | Base URL, API key, akun demo, kode penghasil |
+| `src/api/konfigurasi.js` | Base URL, akun demo publik, kode penghasil |
 | `src/konteks/SesiContext.js` | Status login dan penyimpanan sesi |
 | `src/konteks/DataContext.js` | Wilayah dan pengolah dimuat sekali, plus daftar permintaan di perangkat |
 | `src/layar/` | Tab: Beranda, Aktivitas, Ajukan, Jelajah, Profil. Stack: DetailPermintaan, Rekap, Kafe, Udara |

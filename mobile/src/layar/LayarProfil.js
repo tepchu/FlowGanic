@@ -126,7 +126,7 @@ export default function LayarProfil() {
           {terbuka === "teknis" ? (
             <View style={styles.isiMenu}>
               <Baris kiri="Layanan" kanan={KONFIG.baseUrl} />
-              <Baris kiri="Sesi pengguna" kanan="Aktif (token di perangkat)" />
+              <Baris kiri="Sesi pengguna" kanan="Aktif" />
               {MITRA.map((m, i) => (
                 <Baris key={m.nama} kiri={`Mitra ${m.nama}`} kanan={m.baseUrl} terakhir={i === MITRA.length - 1} />
               ))}

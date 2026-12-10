@@ -17,7 +17,10 @@ components:
     SesiPengguna:
       type: http
       scheme: bearer
-      description: Token acak 24 jam dari POST /auth/login; logout mencabutnya.
+      bearerFormat: JWT
+      description: >
+        Access JWT HS256 berlaku 15 menit. Sesi refresh tujuh hari tersimpan
+        di server dan dapat dicabut; refresh token diputar pada setiap pembaruan.
     ApiKeyAuth:
       type: apiKey
       in: header
@@ -58,7 +61,7 @@ security:
 paths:
   /auth/login:
     post:
-      summary: Masuk dengan akun demo yang dikonfigurasi di STB
+      summary: Masuk dengan akun demo ber-hash Argon2id di SQLite
       security: []
       requestBody:
         required: true
@@ -71,10 +74,27 @@ paths:
                 surel: {type: string, format: email}
                 sandi: {type: string, format: password}
       responses:
-        '200': {description: Token sesi, waktu kedaluwarsa, dan profil peran}
+        '200': {description: Access JWT, refresh token, dua waktu kedaluwarsa, dan profil peran}
         '400': {description: Masukan tidak sah}
         '401': {description: Surel atau kata sandi salah}
-        '503': {description: Kata sandi akun belum dikonfigurasi di STB}
+        '429': {description: Terlalu banyak verifikasi kata sandi serentak}
+        '503': {description: JWT_SIGNING_KEY belum dikonfigurasi di STB}
+  /auth/refresh:
+    post:
+      summary: Putar refresh token dan terbitkan access JWT baru
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: {type: string}
+      responses:
+        '200': {description: Pasangan token baru dan profil server}
+        '401': {description: Refresh token tidak berlaku atau sudah dipakai}
   /auth/me:
     get:
       summary: Validasi token dan ambil profil sesi
@@ -84,11 +104,20 @@ paths:
         '401': {description: Token tidak ada, kedaluwarsa, atau sudah dicabut}
   /auth/logout:
     post:
-      summary: Cabut token sesi saat ini
-      security: [{SesiPengguna: []}]
+      summary: Cabut sesi server memakai refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: {type: string}
       responses:
-        '200': {description: Token dicabut}
-        '401': {description: Sesi tidak berlaku}
+        '200': {description: Sesi dicabut, termasuk access JWT yang belum kedaluwarsa}
+        '401': {description: Refresh token tidak berlaku}
   /health:
     get:
       summary: Cek layanan

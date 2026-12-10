@@ -1,27 +1,32 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
-import { ApiFlowGanic, aturPenangananSesiHabis, aturTokenSesi } from "../api/ApiService";
+import { ApiFlowGanic, aturPenangananSesiHabis, aturPembaruanSesi, aturTokenSesi } from "../api/ApiService";
 
-const KUNCI_SIMPAN = "flowganic.token-v1";
+const KUNCI_SIMPAN = "flowganic.refresh-v2";
 const SesiContext = createContext(null);
 
-// iPhone/Android: Keychain/Keystore. Web hanya untuk demo lokal dan memakai
-// penyimpanan biasa; tidak ada jaminan keamanan penyimpanan token di web.
-const simpan = (isi) => Platform.OS === "web"
-  ? AsyncStorage.setItem(KUNCI_SIMPAN, isi)
-  : SecureStore.setItemAsync(KUNCI_SIMPAN, isi);
-const baca = () => Platform.OS === "web"
-  ? AsyncStorage.getItem(KUNCI_SIMPAN)
-  : SecureStore.getItemAsync(KUNCI_SIMPAN);
-const hapus = () => Platform.OS === "web"
-  ? AsyncStorage.removeItem(KUNCI_SIMPAN)
-  : SecureStore.deleteItemAsync(KUNCI_SIMPAN);
+// Access JWT hanya di memori. Refresh token disimpan di Keychain/Keystore pada
+// perangkat; web demo memakai sessionStorage sehingga hilang saat tab ditutup.
+async function simpan(isi) {
+  if (Platform.OS === "web") window.sessionStorage.setItem(KUNCI_SIMPAN, isi);
+  else await SecureStore.setItemAsync(KUNCI_SIMPAN, isi);
+}
+async function baca() {
+  return Platform.OS === "web"
+    ? window.sessionStorage.getItem(KUNCI_SIMPAN)
+    : SecureStore.getItemAsync(KUNCI_SIMPAN);
+}
+async function hapus() {
+  if (Platform.OS === "web") window.sessionStorage.removeItem(KUNCI_SIMPAN);
+  else await SecureStore.deleteItemAsync(KUNCI_SIMPAN);
+}
 
 export function PenyediaSesi({ children }) {
   const [pengguna, setPengguna] = useState(null);
   const [memuat, setMemuat] = useState(true);
+  const pembaruanBerjalan = useRef(null);
 
   const akhiriLokal = useCallback(async () => {
     aturTokenSesi("");
@@ -29,30 +34,45 @@ export function PenyediaSesi({ children }) {
     await hapus();
   }, []);
 
+  // Satu refresh untuk beberapa request yang mendapat 401 bersamaan.
+  const perbarui = useCallback(async () => {
+    if (pembaruanBerjalan.current) return pembaruanBerjalan.current;
+    pembaruanBerjalan.current = (async () => {
+      const tersimpan = await baca();
+      if (!tersimpan) {
+        const galat = new Error("Sesi tidak berlaku. Silakan masuk kembali.");
+        galat.kode = 401;
+        throw galat;
+      }
+      const { refreshToken } = JSON.parse(tersimpan);
+      const hasil = await ApiFlowGanic.perbarui(refreshToken);
+      await simpan(JSON.stringify({ refreshToken: hasil.refreshToken }));
+      aturTokenSesi(hasil.accessToken);
+      setPengguna(hasil.pengguna);
+      return hasil;
+    })();
+    try {
+      return await pembaruanBerjalan.current;
+    } catch (galat) {
+      if (galat.kode === 401) await akhiriLokal();
+      throw galat;
+    } finally {
+      pembaruanBerjalan.current = null;
+    }
+  }, [akhiriLokal]);
+
   useEffect(() => {
     let aktif = true;
     aturPenangananSesiHabis(() => { void akhiriLokal(); });
+    aturPembaruanSesi(perbarui);
     (async () => {
       try {
-        // Sesi lokal versi lama tidak dipercaya sebagai bukti login server.
         await AsyncStorage.removeItem("flowganic.sesi");
-        const tersimpan = await baca();
-        if (!tersimpan) return;
-        const { token, pengguna: cache } = JSON.parse(tersimpan);
-        if (!token) return;
-        aturTokenSesi(token);
-        try {
-          const hasil = await ApiFlowGanic.saya();
-          if (aktif) {
-            setPengguna(hasil.pengguna);
-            await simpan(JSON.stringify({ token, pengguna: hasil.pengguna }));
-          }
-        } catch (e) {
-          if (e.kode === 401) await akhiriLokal();
-          else if (aktif) setPengguna(cache ?? null); // galat jaringan: data tetap dilindungi server
-        }
+        if (Platform.OS === "web") window.sessionStorage.removeItem("flowganic.token-v1");
+        else await SecureStore.deleteItemAsync("flowganic.token-v1");
+        if (await baca()) await perbarui();
       } catch {
-        await akhiriLokal();
+        // Gangguan jaringan tidak menghapus refresh token; login ulang tetap tersedia.
       } finally {
         if (aktif) setMemuat(false);
       }
@@ -60,23 +80,25 @@ export function PenyediaSesi({ children }) {
     return () => {
       aktif = false;
       aturPenangananSesiHabis(null);
+      aturPembaruanSesi(null);
     };
-  }, [akhiriLokal]);
+  }, [akhiriLokal, perbarui]);
 
   const nilai = useMemo(() => ({
     pengguna,
     memuat,
     async masuk(surel, sandi) {
       const hasil = await ApiFlowGanic.masuk(surel.trim().toLowerCase(), sandi);
-      await simpan(JSON.stringify({ token: hasil.token, pengguna: hasil.pengguna }));
-      aturTokenSesi(hasil.token);
+      await simpan(JSON.stringify({ refreshToken: hasil.refreshToken }));
+      aturTokenSesi(hasil.accessToken);
       setPengguna(hasil.pengguna);
     },
     async keluar() {
       try {
-        await ApiFlowGanic.keluar();
+        const tersimpan = await baca();
+        if (tersimpan) await ApiFlowGanic.keluar(JSON.parse(tersimpan).refreshToken);
       } catch {
-        // Saat offline, token tetap hidup di server sampai 24 jam; lokal tetap keluar.
+        // Saat offline, token server tetap berlaku sampai tujuh hari.
       } finally {
         await akhiriLokal();
       }
