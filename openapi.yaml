@@ -14,13 +14,17 @@ servers:
     description: Relatif terhadap host, untuk uji lokal
 components:
   securitySchemes:
+    SesiPengguna:
+      type: http
+      scheme: bearer
+      description: Token acak 24 jam dari POST /auth/login; logout mencabutnya.
     ApiKeyAuth:
       type: apiKey
       in: header
       name: X-API-Key
       description: >
-        Dua jenis kunci. Kunci pemilik dipakai aplikasi FlowGanic dan membuka
-        semua endpoint. Kunci mitra diterbitkan satu per kelompok, hanya boleh
+        Kunci pemilik hanya untuk operasi internal/CLI; aplikasi FlowGanic
+        memakai sesi Bearer. Kunci mitra diterbitkan satu per kelompok, hanya boleh
         GET /wilayah, /pengolah, dan /rekap (selain itu 403), dan dapat dicabut
         seketika tanpa memengaruhi kelompok lain (setelah dicabut 401).
   schemas:
@@ -49,8 +53,42 @@ components:
       properties:
         galat: {type: string}
 security:
+  - SesiPengguna: []
   - ApiKeyAuth: []
 paths:
+  /auth/login:
+    post:
+      summary: Masuk dengan akun demo yang dikonfigurasi di STB
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [surel, sandi]
+              properties:
+                surel: {type: string, format: email}
+                sandi: {type: string, format: password}
+      responses:
+        '200': {description: Token sesi, waktu kedaluwarsa, dan profil peran}
+        '400': {description: Masukan tidak sah}
+        '401': {description: Surel atau kata sandi salah}
+        '503': {description: Kata sandi akun belum dikonfigurasi di STB}
+  /auth/me:
+    get:
+      summary: Validasi token dan ambil profil sesi
+      security: [{SesiPengguna: []}]
+      responses:
+        '200': {description: Profil dari server}
+        '401': {description: Token tidak ada, kedaluwarsa, atau sudah dicabut}
+  /auth/logout:
+    post:
+      summary: Cabut token sesi saat ini
+      security: [{SesiPengguna: []}]
+      responses:
+        '200': {description: Token dicabut}
+        '401': {description: Sesi tidak berlaku}
   /health:
     get:
       summary: Cek layanan
@@ -87,8 +125,9 @@ paths:
         Dipakai layar Aktivitas (warga dan kafe, saring `penghasil_ref`) dan
         layar Tugas petugas pengolah (saring `pengolah_id`). Salah satu saringan
         wajib diisi agar seluruh isi tabel tidak pernah terbaca sekaligus.
-        Hanya untuk kunci pemilik; kunci mitra dijawab 403. Paling banyak 100
-        baris, terbaru lebih dahulu.
+        Sesi warga/kafe hanya dapat membaca penghasil_ref sendiri; sesi petugas
+        hanya pengolah_id fasilitasnya. Koordinator tidak dapat membaca detail.
+        Kunci mitra dijawab 403. Paling banyak 100 baris, terbaru lebih dahulu.
       parameters:
         - {name: penghasil_ref, in: query, schema: {type: string}, example: rt03-rumah-12}
         - {name: pengolah_id, in: query, schema: {type: string}, example: bsf-lebak}
@@ -112,6 +151,7 @@ paths:
     post:
       summary: Ajukan penjemputan sampah
       description: >
+        Sesi warga/kafe hanya boleh mengajukan dengan penghasil_ref miliknya.
         Sistem mencocokkan permintaan dengan pengolah yang melayani wilayah dan
         jenis tersebut dan masih memiliki sisa kapasitas pada tanggal itu.
         Pengajuan ulang dengan penghasil, wilayah, jenis, dan jadwal yang sama
@@ -148,6 +188,7 @@ paths:
   /permintaan/{id}:
     get:
       summary: Lacak satu permintaan
+      description: Warga/kafe hanya membaca miliknya; petugas hanya tugas fasilitasnya.
       parameters:
         - in: path
           name: id
@@ -165,6 +206,7 @@ paths:
     patch:
       summary: Perbarui permintaan dari sisi pengolah
       description: >
+        Hanya sesi petugas dari fasilitas yang ditugaskan yang dapat mengubahnya.
         `terima` menegaskan penjadwalan. `tolak` mencari pengolah lain lebih
         dahulu; bila tidak ada, permintaan berstatus ditolak. `selesai`
         mengonfirmasi volume sebenarnya yang masuk ke fasilitas. Pemilik
@@ -205,7 +247,8 @@ paths:
       description: >
         Hanya memuat hitungan dan volume. Tidak pernah memuat kode penghasil,
         alamat, maupun id permintaan, sesuai batasan berbagi data pada Tugas 1.
-        Inilah endpoint yang dibuka untuk kelompok mitra.
+        Inilah endpoint yang dibuka untuk kelompok mitra. Sesi koordinator
+        hanya dapat membaca wilayahnya sendiri.
       parameters:
         - in: query
           name: wilayah_id

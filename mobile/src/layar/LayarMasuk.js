@@ -40,10 +40,10 @@ export default function LayarMasuk() {
     }
   }
 
-  // Heuristik #7 (efisiensi): penguji tidak perlu menyalin kredensial demo.
+  // Pilihan demo hanya mengisi surel; kata sandi tidak disimpan di aplikasi.
   function isiDemo(akun) {
     setSurel(akun.surel);
-    setSandi(akun.sandi);
+    setSandi("");
     setGalat({});
     setPesan("");
   }
@@ -107,14 +107,14 @@ export default function LayarMasuk() {
         />
         <Tombol label="Masuk" onPress={kirim} sibuk={sibuk} />
 
-        <Text style={styles.demoKepala}>Akun demo · kata sandi semua {AKUN[0].sandi}</Text>
+        <Text style={styles.demoKepala}>Pilih akun demo, lalu masukkan kata sandi dari pengelola layanan.</Text>
         <Kartu style={styles.demo}>
           {AKUN.map((akun, i) => (
             <Pressable
               key={akun.surel}
               onPress={() => isiDemo(akun)}
               accessibilityRole="button"
-              accessibilityLabel={`Isi otomatis akun ${PERAN[akun.peran].label}`}
+              accessibilityLabel={`Pilih surel akun ${PERAN[akun.peran].label}`}
               style={({ pressed }) => [styles.demoBaris, i > 0 && styles.demoPemisah, pressed && styles.ditekan]}
             >
               <View style={styles.demoIkon}>

@@ -9,18 +9,29 @@ export class GalatApi extends Error {
   }
 }
 
+let tokenSesi = "";
+let saatSesiHabis = null;
+
+export function aturTokenSesi(token) {
+  tokenSesi = token ?? "";
+}
+
+export function aturPenangananSesiHabis(fungsi) {
+  saatSesiHabis = fungsi;
+}
+
 function pesanUntuk(kode, badan) {
   if (badan && badan.galat) return badan.galat;
   if (badan && typeof badan.detail === "string") return badan.detail;
   if (badan && kode < 500 && typeof badan.message === "string") return badan.message;
-  if (kode === 401) return "API key ditolak layanan.";
+  if (kode === 401) return "Sesi tidak berlaku. Silakan masuk kembali.";
   if (kode === 404) return "Data tidak ditemukan.";
   if (kode === 429) return "Terlalu sering memanggil, coba lagi sebentar lagi.";
   return `Layanan membalas kode ${kode}.`;
 }
 
 // Satu pintu untuk semua panggilan HTTP: timeout, header kunci, dan galat seragam.
-async function minta(url, opsi = {}, kunci = KONFIG.apiKey) {
+async function minta(url, opsi = {}, kunci = null) {
   const pembatal = new AbortController();
   const waktu = setTimeout(() => pembatal.abort(), KONFIG.tungguMs);
   try {
@@ -31,6 +42,7 @@ async function minta(url, opsi = {}, kunci = KONFIG.apiKey) {
         Accept: "application/json",
         ...(opsi.body ? { "Content-Type": "application/json" } : {}),
         ...(kunci ? { "X-API-Key": kunci } : {}),
+        ...(kunci === null && tokenSesi ? { Authorization: `Bearer ${tokenSesi}` } : {}),
         ...opsi.headers,
       },
     });
@@ -41,7 +53,10 @@ async function minta(url, opsi = {}, kunci = KONFIG.apiKey) {
     } catch {
       badan = null;
     }
-    if (!respons.ok) throw new GalatApi(pesanUntuk(respons.status, badan), respons.status);
+    if (!respons.ok) {
+      if (respons.status === 401 && kunci === null && tokenSesi) saatSesiHabis?.();
+      throw new GalatApi(pesanUntuk(respons.status, badan), respons.status);
+    }
     return badan;
   } catch (galat) {
     if (galat instanceof GalatApi) throw galat;
@@ -69,6 +84,11 @@ function url(jalur, kueri) {
 
 export const ApiFlowGanic = {
   cekKesehatan: () => minta(url("/health"), {}, ""),
+  masuk: (surel, sandi) => minta(url("/auth/login"), {
+    method: "POST", body: JSON.stringify({ surel, sandi }),
+  }, ""),
+  saya: () => minta(url("/auth/me")),
+  keluar: () => minta(url("/auth/logout"), { method: "POST" }),
 
   // Konteks Identitas dan Wilayah
   ambilWilayah: () => minta(url("/wilayah")),

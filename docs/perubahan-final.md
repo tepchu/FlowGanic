@@ -1,5 +1,7 @@
 # FlowGanic: ringkasan perubahan final (untuk merevisi laporan, naskah, dan slide)
 
+> Catatan versi: bagian login lokal dalam dokumen ini adalah keadaan sebelum [perubahan-login-session.md](perubahan-login-session.md). Implementasi sesi server baru belum aktif di STB sampai langkah deployment pada dokumen tersebut dijalankan.
+
 > **Cara pakai:** tempel seluruh file ini ke AI bersama dokumen yang mau direvisi (laporan akhir, `naskah-presentasi-uas.md`, slide). Lalu minta: *"Revisi dokumen ini agar sesuai dengan fakta di 'Ringkasan perubahan final'. Ganti pernyataan yang sudah usang (lihat bagian 9), tambahkan fitur baru di bab yang relevan, dan jangan mengarang angka atau fitur di luar yang tertulis di sini."*
 >
 > Kondisi per 10 Desember 2026, branch `main`. Semua fakta di bawah sudah diverifikasi terhadap kode dan, bila disebut, terhadap STB yang berjalan.

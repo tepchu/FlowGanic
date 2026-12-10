@@ -15,10 +15,14 @@ class FlowganicTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         app.DB_PATH = os.path.join(self.temp.name, "test.db")
+        os.environ["ALLOW_UNAUTHENTICATED_DEV"] = "1"
         app.siapkan_data()
 
     def tearDown(self):
         app.API_KEY = ""
+        os.environ.pop("ALLOW_UNAUTHENTICATED_DEV", None)
+        for nama in ("AUTH_WARGA_PASSWORD", "AUTH_KAFE_PASSWORD", "AUTH_PETUGAS_PASSWORD", "AUTH_KOORDINATOR_PASSWORD"):
+            os.environ.pop(nama, None)
         self.temp.cleanup()
 
     def handler(self):
@@ -27,6 +31,18 @@ class FlowganicTest(unittest.TestCase):
         handler.kirim = lambda kode, isi: self.hasil.append((kode, isi))
         handler.headers = {}
         return handler
+
+    def login(self, handler, surel, sandi="sandi-rahasia-panjang"):
+        isi = (f'{{"surel":"{surel}","sandi":"{sandi}"}}').encode()
+        handler.path = "/api/auth/login"
+        handler.headers = {"Content-Length": str(len(isi))}
+        handler.rfile = BytesIO(isi)
+        handler.do_POST()
+        return self.hasil.pop()
+
+    def siapkan_sandi(self):
+        for nama in ("AUTH_WARGA_PASSWORD", "AUTH_KAFE_PASSWORD", "AUTH_PETUGAS_PASSWORD", "AUTH_KOORDINATOR_PASSWORD"):
+            os.environ[nama] = "sandi-rahasia-panjang"
 
     def ajukan(self, ref="rt03-rumah-12", wilayah="rw05-lebak-siliwangi",
                jenis="ORGANIK", kg=20, jadwal=None):
@@ -314,6 +330,90 @@ class FlowganicTest(unittest.TestCase):
         self.assertEqual(kepala["status"], 204)
         self.assertEqual(kepala["Access-Control-Allow-Origin"], "*")
         self.assertIn("PATCH", kepala["Access-Control-Allow-Methods"])
+        self.assertIn("Authorization", kepala["Access-Control-Allow-Headers"])
+
+    def test_sesi_login_pemulihan_logout_dan_kedaluwarsa(self):
+        app.API_KEY = "kunci-pemilik"
+        handler = self.handler()
+        self.assertEqual(self.login(handler, "demo@flowganic.id")[0], 503)
+        self.siapkan_sandi()
+        self.assertEqual(self.login(handler, "demo@flowganic.id", "salah")[0], 401)
+        kode, isi = self.login(handler, "demo@flowganic.id")
+        self.assertEqual(kode, 200)
+        self.assertEqual(isi["pengguna"]["peran"], "warga")
+        self.assertNotIn("sandi", isi["pengguna"])
+        token = isi["token"]
+        with app.koneksi() as db:
+            tersimpan = db.execute("SELECT token_hash FROM sesi").fetchone()[0]
+        self.assertNotEqual(tersimpan, token)
+
+        handler.path = "/api/auth/me"
+        handler.headers = {"Authorization": f"Bearer {token}"}
+        handler.do_GET()
+        self.assertEqual(self.hasil.pop()[1]["pengguna"]["surel"], "demo@flowganic.id")
+        handler.path = "/api/auth/logout"
+        handler.do_POST()
+        self.assertEqual(self.hasil.pop()[0], 200)
+        handler.path = "/api/auth/me"
+        handler.do_GET()
+        self.assertEqual(self.hasil.pop()[0], 401)
+
+        token = self.login(handler, "demo@flowganic.id")[1]["token"]
+        with app.koneksi() as db:
+            db.execute("UPDATE sesi SET kedaluwarsa = '2000-01-01T00:00:00+00:00'")
+        handler.path = "/api/auth/me"
+        handler.headers = {"Authorization": f"Bearer {token}"}
+        handler.do_GET()
+        self.assertEqual(self.hasil.pop()[0], 401)
+
+    def test_sesi_membatasi_peran_dan_kepemilikan(self):
+        self.siapkan_sandi()
+        app.API_KEY = "kunci-pemilik"
+        rumah = self.ajukan()
+        lain = self.ajukan(ref="rumah-lain", jenis="ANORGANIK")
+        handler = self.handler()
+        token_warga = self.login(handler, "demo@flowganic.id")[1]["token"]
+        token_kafe = self.login(handler, "kafe@flowganic.id")[1]["token"]
+        token_petugas = self.login(handler, "petugas@flowganic.id")[1]["token"]
+        token_koordinator = self.login(handler, "koordinator@flowganic.id")[1]["token"]
+
+        def get(path, token):
+            handler.path = path
+            handler.headers = {"Authorization": f"Bearer {token}"}
+            handler.do_GET()
+            return self.hasil.pop()[0]
+
+        self.assertEqual(get(f"/api/permintaan/{rumah['id']}", token_warga), 200)
+        self.assertEqual(get(f"/api/permintaan/{lain['id']}", token_warga), 403)
+        self.assertEqual(get("/api/permintaan?penghasil_ref=rumah-lain", token_warga), 403)
+        self.assertEqual(get("/api/permintaan", token_warga), 200)
+        self.assertEqual(get(f"/api/permintaan/{rumah['id']}", token_kafe), 403)
+        self.assertEqual(get(f"/api/permintaan/{rumah['id']}", token_petugas), 200)
+        self.assertEqual(get(f"/api/permintaan/{lain['id']}", token_petugas), 403)
+        self.assertEqual(get("/api/permintaan", token_koordinator), 403)
+        self.assertEqual(get("/api/rekap?wilayah_id=rw03-dago", token_koordinator), 403)
+        self.assertEqual(get("/api/rekap", token_koordinator), 200)
+
+        patch = b'{"aksi":"selesai","volume_kg":21}'
+        handler.path = f"/api/permintaan/{rumah['id']}"
+        handler.headers = {"Authorization": f"Bearer {token_warga}", "Content-Length": str(len(patch))}
+        handler.rfile = BytesIO(patch)
+        handler.do_PATCH()
+        self.assertEqual(self.hasil.pop()[0], 403)
+        handler.headers["Authorization"] = f"Bearer {token_petugas}"
+        handler.do_PATCH()
+        self.assertEqual(self.hasil.pop()[0], 200)
+        handler.path = f"/api/permintaan/{lain['id']}"
+        handler.rfile = BytesIO(patch)
+        handler.do_PATCH()
+        self.assertEqual(self.hasil.pop()[0], 403)
+
+        buat = b'{"penghasil_ref":"rumah-lain","wilayah_id":"rw05-lebak-siliwangi","jenis":"ORGANIK","perkiraan_kg":10,"jadwal":"' + besok().encode() + b'"}'
+        handler.path = "/api/permintaan"
+        handler.headers = {"Authorization": f"Bearer {token_warga}", "Content-Length": str(len(buat))}
+        handler.rfile = BytesIO(buat)
+        handler.do_POST()
+        self.assertEqual(self.hasil.pop()[0], 403)
 
 
 if __name__ == "__main__":

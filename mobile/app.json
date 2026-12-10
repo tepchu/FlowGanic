@@ -21,6 +21,9 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "primaryColor": "#1f6feb"
+    "primaryColor": "#1f6feb",
+    "plugins": [
+      "expo-secure-store"
+    ]
   }
 }

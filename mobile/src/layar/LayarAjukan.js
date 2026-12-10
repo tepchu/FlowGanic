@@ -15,7 +15,6 @@ import {
 } from "../ui/komponen";
 import { JARAK, JENIS, TEKS, WARNA } from "../ui/tema";
 import { isoLokal, tambahHari, tanggalPanjang } from "../ui/format";
-import { PENGHASIL_REF } from "../api/konfigurasi";
 import { ApiFlowGanic } from "../api/ApiService";
 import { useData } from "../konteks/DataContext";
 import { useSesi } from "../konteks/SesiContext";
@@ -50,13 +49,12 @@ export default function LayarAjukan({ navigation, route }) {
   const [jadwal, setJadwal] = useState(tanggal[1].iso);
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState(false);
-  // Penghasil bawaan adalah rumah pengguna; dari layar kafe (Veriqu) bisa
-  // diganti menjadi kafe tersebut.
+  // Identitas penghasil berasal dari sesi server, bukan parameter navigasi.
   const [penghasil, setPenghasil] = useState(kafeSaya);
 
   useEffect(() => {
     const p = route.params;
-    if (p?.penghasil && !kafeSaya) setPenghasil(p.penghasil);
+    if (p?.penghasil?.ref === pengguna?.penghasilRef) setPenghasil(p.penghasil);
     if (p?.jenis) setJenis(p.jenis);
   }, [route.params]);
 
@@ -76,7 +74,7 @@ export default function LayarAjukan({ navigation, route }) {
     setGalat("");
     try {
       const p = await ApiFlowGanic.ajukanPermintaan({
-        penghasilRef: penghasil?.ref ?? pengguna?.penghasilRef ?? PENGHASIL_REF,
+        penghasilRef: pengguna.penghasilRef,
         wilayahId,
         jenis,
         perkiraanKg: Number(berat),

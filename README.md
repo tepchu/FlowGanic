@@ -1,5 +1,7 @@
 # FlowGanic
 
+> Pembaruan login pengguna dan sesi server ada di [docs/perubahan-login-session.md](docs/perubahan-login-session.md). Bagian PWAM lama di bawah yang menyebut login lokal, kata sandi `flowganic24`, dan `EXPO_PUBLIC_API_KEY` adalah catatan versi sebelumnya sampai laporan utama direvisi.
+
 Platform koordinasi digital berbasis data untuk distribusi sampah Kota Bandung, dikerjakan untuk Tugas 2 II3160 TST × II3140 PWAM. Satu repositori memuat dua bagian: microservice di root dan aplikasi React Native (Expo) di `mobile/`, yang didokumentasikan pada bagian PWAM di akhir dokumen ini. Layanan integrasi lintas kelompok dikerjakan pada Tugas 3.
 
 | | |

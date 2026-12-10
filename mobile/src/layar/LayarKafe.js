@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { Baris, Ikon, Kartu, Kerangka, Layar, Pesan, Tombol } from "../ui/komponen";
 import { JARAK, SUDUT, TEKS, WARNA } from "../ui/tema";
 import { ApiVeriqu } from "../api/ApiService";
+import { useSesi } from "../konteks/SesiContext";
 
 // Kode penghasil untuk kafe tetap anonim terhadap orang: hanya id direktori.
 export const refKafe = (id) => `kafe-${String(id).toLowerCase().replace(/[^a-z0-9-]/g, "")}`.slice(0, 40);
@@ -16,6 +17,7 @@ const FASILITAS = [
 
 export default function LayarKafe({ route, navigation }) {
   const { id } = route.params;
+  const { pengguna } = useSesi();
   const [kafe, setKafe] = useState(null);
   const [galat, setGalat] = useState("");
 
@@ -82,16 +84,18 @@ export default function LayarKafe({ route, navigation }) {
         </Text>
       </View>
 
-      <Tombol
-        label="Ajukan penjemputan organik"
-        ikon="leaf"
-        onPress={() =>
-          navigation.navigate("Utama", {
+      {pengguna?.peran === "kafe" && refKafe(kafe.id) === pengguna.penghasilRef ? (
+        <Tombol
+          label="Ajukan penjemputan organik"
+          ikon="leaf"
+          onPress={() => navigation.navigate("Utama", {
             screen: "Ajukan",
-            params: { penghasil: { ref: refKafe(kafe.id), nama: kafe.name }, jenis: "ORGANIK" },
-          })
-        }
-      />
+            params: { penghasil: { ref: pengguna.penghasilRef, nama: kafe.name }, jenis: "ORGANIK" },
+          })}
+        />
+      ) : (
+        <Pesan nada="info">Pengajuan atas nama kafe hanya tersedia bagi akun pengelola kafe tersebut.</Pesan>
+      )}
       <Text style={styles.sumber}>Sumber: Veriqu · © kontributor OpenStreetMap ({kafe.osm_ref})</Text>
     </Layar>
   );

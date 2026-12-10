@@ -11,13 +11,13 @@ Syarat: Node.js 22 dan npm.
 ```sh
 cd mobile
 npm install
-cp .env.example .env     # isi EXPO_PUBLIC_API_KEY dengan kunci dari kelompok
+cp .env.example .env     # isi kunci Veriqu dan Avela; API FlowGanic memakai sesi login
 npx expo start
 ```
 
 Tekan `w` untuk peramban, `a` untuk emulator Android, atau pindai kode QR dengan Expo Go pada perangkat sungguhan.
 
-Akun demo: `demo@flowganic.id` / `flowganic24`.
+Empat surel demo tersedia di layar Masuk. Kata sandinya dikonfigurasi terpisah di STB; pilihan akun hanya mengisi surel. Lihat [panduan sesi dan deployment](../docs/perubahan-login-session.md).
 
 ## Integrasi mitra
 

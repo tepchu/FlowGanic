@@ -7,7 +7,8 @@ import secrets
 import sqlite3
 import sys
 import uuid
-from datetime import date, datetime
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
@@ -15,11 +16,19 @@ from zoneinfo import ZoneInfo
 
 DB_PATH = os.environ.get("DB_PATH", "/tmp/flowganic.db")
 API_KEY = os.environ.get("API_KEY", "")
-TANPA_KUNCI = {"/api", "/api/health"}
+TANPA_KUNCI = {"/api", "/api/health", "/api/auth/login"}
 # Kunci mitra hanya boleh membaca data agregat dan rujukan; akun, alamat, dan
 # riwayat permintaan warga tidak pernah dibuka ke kelompok lain.
 JALUR_MITRA = {"/api/wilayah", "/api/pengolah", "/api/rekap"}
 ZONA = ZoneInfo("Asia/Jakarta")
+MASA_SESI = timedelta(days=1)
+# Kata sandi hanya ada di environment STB, tidak lagi di bundel Expo.
+AKUN = {
+    "demo@flowganic.id": ("warga", "Warga RT 03", "rt03-rumah-12", "AUTH_WARGA_PASSWORD"),
+    "kafe@flowganic.id": ("kafe", "Bright Cafe", "kafe-h0nxxybi5ctgyml", "AUTH_KAFE_PASSWORD"),
+    "petugas@flowganic.id": ("petugas", "Petugas BSF Lebak", "bsf-lebak", "AUTH_PETUGAS_PASSWORD"),
+    "koordinator@flowganic.id": ("koordinator", "Koordinator RW 05", "rw05-lebak-siliwangi", "AUTH_KOORDINATOR_PASSWORD"),
+}
 
 JENIS_SAMPAH = ("ORGANIK", "ANORGANIK", "RESIDU")
 # diajukan  : belum ada pengolah yang sanggup pada tanggal itu
@@ -51,10 +60,15 @@ LAYANAN = [
 ]
 
 
+@contextmanager
 def koneksi():
     db = sqlite3.connect(DB_PATH)
     db.row_factory = sqlite3.Row
-    return db
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
 
 
 def siapkan_data():
@@ -73,6 +87,10 @@ def siapkan_data():
             "kelompok TEXT PRIMARY KEY, hash TEXT UNIQUE, aktif INTEGER,"
             " dibuat_pada TEXT, dicabut_pada TEXT, terakhir_dipakai TEXT)"
         )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS sesi ("
+            "token_hash TEXT PRIMARY KEY, surel TEXT NOT NULL, kedaluwarsa TEXT NOT NULL)"
+        )
         db.executemany("INSERT OR IGNORE INTO wilayah VALUES (?, ?, ?, ?)", WILAYAH)
         db.executemany("INSERT OR IGNORE INTO pengolah VALUES (?, ?, ?)", PENGOLAH)
         db.executemany("INSERT OR IGNORE INTO layanan VALUES (?, ?, ?)", LAYANAN)
@@ -80,6 +98,59 @@ def siapkan_data():
 
 def sekarang():
     return datetime.now(ZONA).isoformat(timespec="seconds")
+
+
+def profil(surel):
+    peran, nama, identitas, _ = AKUN[surel]
+    hasil = {"surel": surel, "peran": peran, "nama": nama}
+    hasil[{"warga": "penghasilRef", "kafe": "penghasilRef",
+           "petugas": "pengolahId", "koordinator": "wilayahId"}[peran]] = identitas
+    if peran == "kafe":
+        hasil["kafeId"] = identitas.removeprefix("kafe-")
+    return hasil
+
+
+def buat_sesi(surel, sandi):
+    if not isinstance(surel, str) or not isinstance(sandi, str):
+        raise ValueError("Surel dan kata sandi wajib diisi")
+    surel = surel.strip().lower()
+    akun = AKUN.get(surel)
+    # Pesan tidak membocorkan akun mana yang ada. Tanpa konfigurasi server,
+    # login dinonaktifkan agar kata sandi bawaan tidak diam-diam aktif.
+    if not akun:
+        hmac.compare_digest(sandi, "akun-tidak-ada")
+        raise PermissionError("Surel atau kata sandi salah")
+    benar = os.environ.get(akun[3], "")
+    if not benar:
+        raise RuntimeError("Akun demo belum dikonfigurasi di server")
+    if len(benar) < 12:
+        raise RuntimeError("Kata sandi akun di server harus minimal 12 karakter")
+    if not hmac.compare_digest(sandi, benar):
+        raise PermissionError("Surel atau kata sandi salah")
+    token = secrets.token_urlsafe(32)
+    akhir = (datetime.now(timezone.utc) + MASA_SESI).isoformat(timespec="seconds")
+    with koneksi() as db:
+        db.execute("DELETE FROM sesi WHERE kedaluwarsa <= ?", (datetime.now(timezone.utc).isoformat(timespec="seconds"),))
+        db.execute("INSERT INTO sesi VALUES (?, ?, ?)", (hash_kunci(token), surel, akhir))
+    return {"token": token, "kedaluwarsa": akhir, "pengguna": profil(surel)}
+
+
+def pengguna_dari_token(token):
+    if not token:
+        return None
+    with koneksi() as db:
+        baris = db.execute("SELECT surel, kedaluwarsa FROM sesi WHERE token_hash = ?", (hash_kunci(token),)).fetchone()
+        if not baris:
+            return None
+        if datetime.fromisoformat(baris["kedaluwarsa"]) <= datetime.now(timezone.utc):
+            db.execute("DELETE FROM sesi WHERE token_hash = ?", (hash_kunci(token),))
+            return None
+    return profil(baris["surel"])
+
+
+def cabut_sesi(token):
+    with koneksi() as db:
+        db.execute("DELETE FROM sesi WHERE token_hash = ?", (hash_kunci(token),))
 
 
 # --- Konteks Identitas dan Wilayah -------------------------------------------
@@ -342,11 +413,14 @@ def rekap(wilayah_id=None, jenis=None, dari=None, sampai=None):
 
 INDEKS = {
     "layanan": "flowganic",
-    "pesan": "FlowGanic API. Endpoint selain /api/health butuh header X-API-Key.",
+    "pesan": "FlowGanic API. Aplikasi memakai sesi Bearer; mitra memakai X-API-Key.",
     "dokumentasi": "/api/docs/",
     "openapi": "/api/openapi.yaml",
     "endpoint": [
         "GET /api/health",
+        "POST /api/auth/login",
+        "GET /api/auth/me",
+        "POST /api/auth/logout",
         "GET /api/wilayah",
         "GET /api/pengolah",
         "GET /api/rekap",
@@ -431,25 +505,41 @@ class Api(BaseHTTPRequestHandler):
     def periksa(self, path, metode):
         """Autentikasi lalu otorisasi. Mengirim 401/403 sendiri dan mengembalikan
         False bila request harus berhenti di sini."""
+        self.aktor = None
+        self.token_sesi = None
         if path in TANPA_KUNCI:
             return True
+        otorisasi = self.headers.get("Authorization", "")
+        if otorisasi.startswith("Bearer "):
+            self.token_sesi = otorisasi[7:]
+            self.aktor = pengguna_dari_token(self.token_sesi)
+            if self.aktor:
+                return True
+            self.kirim(401, {"galat": "Sesi tidak berlaku. Silakan masuk kembali."})
+            return False
+        if path in {"/api/auth/me", "/api/auth/logout"}:
+            self.kirim(401, {"galat": "Sesi tidak berlaku. Silakan masuk kembali."})
+            return False
         kunci = self.headers.get("X-API-Key", "")
         if API_KEY and hmac.compare_digest(kunci, API_KEY):
-            return True  # kunci pemilik: aplikasi FlowGanic sendiri
+            return True  # kunci pemilik untuk operasi internal/tes, bukan aplikasi mobile
         if kelompok_dari_kunci(kunci):
             if metode == "GET" and path in JALUR_MITRA:
                 return True
             self.kirim(403, {"galat": "Kunci mitra hanya boleh membaca /wilayah, /pengolah, dan /rekap"})
             return False
+        if not API_KEY and os.environ.get("ALLOW_UNAUTHENTICATED_DEV") == "1":
+            return True  # hanya mode pengembangan lokal yang diaktifkan eksplisit
         if not API_KEY:
-            return True  # mode pengembangan lokal tanpa kunci sama sekali
+            self.kirim(503, {"galat": "API_KEY server belum dikonfigurasi"})
+            return False
         self.kirim(401, {"galat": "API key tidak valid atau belum disertakan"})
         return False
 
     def lintas_asal(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-API-Key")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-API-Key, Authorization")
         self.send_header("Access-Control-Max-Age", "86400")
 
     def kirim(self, kode, isi):
@@ -488,19 +578,42 @@ class Api(BaseHTTPRequestHandler):
                 return self.kirim(200, INDEKS)
             if url.path == "/api/health":
                 return self.kirim(200, {"layanan": "flowganic", "status": "ok"})
+            if url.path == "/api/auth/me":
+                return self.kirim(200, {"pengguna": self.aktor})
             if url.path == "/api/wilayah":
                 return self.kirim(200, semua_wilayah())
             if url.path == "/api/pengolah":
                 return self.kirim(200, daftar_pengolah(satu("wilayah_id"), satu("jenis")))
             if url.path == "/api/permintaan":
+                if self.aktor:
+                    peran = self.aktor["peran"]
+                    if peran == "koordinator":
+                        return self.kirim(403, {"galat": "Koordinator hanya dapat membaca rekap agregat"})
+                    kolom = "pengolah_id" if peran == "petugas" else "penghasil_ref"
+                    milik = self.aktor["pengolahId" if peran == "petugas" else "penghasilRef"]
+                    lawan = "penghasil_ref" if peran == "petugas" else "pengolah_id"
+                    if satu(lawan) or (satu(kolom) and satu(kolom) != milik):
+                        return self.kirim(403, {"galat": "Tidak boleh membaca permintaan pihak lain"})
+                    return self.kirim(200, daftar_permintaan(
+                        pengolah_id=milik if peran == "petugas" else None,
+                        penghasil_ref=milik if peran != "petugas" else None,
+                        status=satu("status")))
                 return self.kirim(200, daftar_permintaan(
                     satu("pengolah_id"), satu("penghasil_ref"), satu("status")))
             if url.path == "/api/rekap":
+                if self.aktor and self.aktor["peran"] == "koordinator":
+                    milik = self.aktor["wilayahId"]
+                    if satu("wilayah_id") and satu("wilayah_id") != milik:
+                        return self.kirim(403, {"galat": "Koordinator hanya dapat membaca wilayahnya"})
+                    return self.kirim(200, rekap(milik, satu("jenis"), satu("dari"), satu("sampai")))
                 return self.kirim(200, rekap(satu("wilayah_id"), satu("jenis"),
                                              satu("dari"), satu("sampai")))
             cocok = re.fullmatch(r"/api/permintaan/([A-Za-z0-9-]{1,40})", url.path)
             if cocok:
-                return self.kirim(200, ambil_permintaan(cocok.group(1)))
+                permintaan = ambil_permintaan(cocok.group(1))
+                if self.aktor and not self.boleh_melihat(permintaan):
+                    return self.kirim(403, {"galat": "Tidak boleh membaca permintaan pihak lain"})
+                return self.kirim(200, permintaan)
         except ValueError as exc:
             return self.kirim(400, {"galat": str(exc)})
         except LookupError as exc:
@@ -512,10 +625,27 @@ class Api(BaseHTTPRequestHandler):
         url = url._replace(path=jalur(url.path))
         if not self.periksa(url.path, "POST"):
             return
+        if url.path == "/api/auth/login":
+            try:
+                isi = self.badan()
+                return self.kirim(200, buat_sesi(isi.get("surel"), isi.get("sandi")))
+            except RuntimeError as exc:
+                return self.kirim(503, {"galat": str(exc)})
+            except PermissionError as exc:
+                return self.kirim(401, {"galat": str(exc)})
+            except (ValueError, TypeError, UnicodeError) as exc:
+                return self.kirim(400, {"galat": str(exc)})
+        if url.path == "/api/auth/logout":
+            cabut_sesi(self.token_sesi)
+            return self.kirim(200, {"pesan": "Sesi diakhiri"})
         if url.path != "/api/permintaan":
             return self.kirim(404, TIDAK_DITEMUKAN)
+        if self.aktor and self.aktor["peran"] not in ("warga", "kafe"):
+            return self.kirim(403, {"galat": "Hanya penghasil yang dapat mengajukan permintaan"})
         try:
             isi = self.badan()
+            if self.aktor and isi.get("penghasil_ref") != self.aktor["penghasilRef"]:
+                return self.kirim(403, {"galat": "Tidak boleh mengajukan atas nama penghasil lain"})
             hasil = ajukan_permintaan(
                 isi.get("penghasil_ref"), isi.get("wilayah_id"), isi.get("jenis"),
                 isi.get("perkiraan_kg"), isi.get("jadwal"),
@@ -535,6 +665,12 @@ class Api(BaseHTTPRequestHandler):
         if not cocok:
             return self.kirim(404, TIDAK_DITEMUKAN)
         try:
+            if self.aktor:
+                if self.aktor["peran"] != "petugas":
+                    return self.kirim(403, {"galat": "Hanya petugas pengolah yang dapat memperbarui permintaan"})
+                permintaan = ambil_permintaan(cocok.group(1))
+                if permintaan["pengolah_id"] != self.aktor["pengolahId"]:
+                    return self.kirim(403, {"galat": "Permintaan bukan tugas fasilitas ini"})
             isi = self.badan()
             return self.kirim(200, perbarui_permintaan(
                 cocok.group(1), isi.get("aksi"), isi.get("volume_kg")))
@@ -542,6 +678,13 @@ class Api(BaseHTTPRequestHandler):
             return self.kirim(404, {"galat": str(exc)})
         except (ValueError, TypeError, UnicodeError) as exc:
             return self.kirim(400, {"galat": str(exc)})
+
+    def boleh_melihat(self, permintaan):
+        if self.aktor["peran"] == "petugas":
+            return permintaan["pengolah_id"] == self.aktor["pengolahId"]
+        if self.aktor["peran"] in ("warga", "kafe"):
+            return permintaan["penghasil_ref"] == self.aktor["penghasilRef"]
+        return False
 
 
 PANDUAN_KUNCI = """Kelola kunci API kelompok mitra:
